@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.config import TOKEN_MAX_PERCENT
 from app.db import get_db, now_iso, transaction
+from app.eligibility import booking_eligibility
 from app.errors import api_error
 from app.pricing import total_price
 from app.routers.payment_demands import load_demands
@@ -87,6 +88,18 @@ def create_booking(
     if booking is None:
         api_error(400, "Your hold has expired. Please hold the flat again")
     return booking_to_json(booking)
+
+
+@router.get("/eligibility")
+def eligibility(
+    unit_id: int | None = None,
+    user: dict = Depends(require_role("buyer")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    unit = conn.execute("SELECT project_id FROM units WHERE id = ?", (unit_id,)).fetchone()
+    if unit is None:
+        api_error(404, "Flat not found")
+    return booking_eligibility(conn, user["id"], unit["project_id"])
 
 
 @router.get("/mine")

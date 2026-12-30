@@ -134,5 +134,8 @@ CREATE TABLE site_visits (
   otp           TEXT NOT NULL,
   status        TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','checked_in')),
   checked_in_at TEXT,
-  created_at    TEXT NOT NULL
+  created_at    TEXT NOT NULL,
+  -- Phase 5-B: booking opens only after the buyer says "interested"
+  decision      TEXT NOT NULL DEFAULT 'pending' CHECK (decision IN ('pending','interested','not_interested')),
+  decided_at    TEXT
 );

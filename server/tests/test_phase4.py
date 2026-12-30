@@ -339,9 +339,10 @@ def test_book_visit(client, riya):
     v = r.json()
     assert re.fullmatch(r"\d{4}", v["otp"])
     assert v == {
-        "id": 1, "buyer_id": 1, "buyer_name": "Riya Patel", "unit_id": 9, "unit_no": "A-201",
+        "id": 2, "buyer_id": 1, "buyer_name": "Riya Patel", "unit_id": 9, "unit_no": "A-201",
+        "project_id": 1, "project_name": "Aashray Residency",
         "visit_at": SLOT, "visit_needs": ["senior_assistance"], "otp": v["otp"],
-        "status": "scheduled", "checked_in_at": None,
+        "status": "scheduled", "checked_in_at": None, "decision": "pending", "decided_at": None,
     }
     r = book_visit(client, riya, visit_at="2099-01-05T17:00:00.000Z", visit_needs=None)
     assert (r.json()["visit_at"], r.json()["visit_needs"]) == ("2099-01-05T17:00:00Z", [])
@@ -383,20 +384,21 @@ def test_visit_list_shows_only_own_otps(client, riya, arjun, admin):
         return client.get("/api/site-visits", headers=who).json()["site_visits"]
 
     assert visits(riya) == [c, a]
-    assert visits(arjun) == [b]
-    assert visits(admin) == [c, b, a]
+    seeded = visits(arjun)[-1]  # Arjun's old visit from the seed
+    assert visits(arjun) == [b, seeded]
+    assert visits(admin) == [c, b, a, seeded]
 
 
 def test_check_in(client, riya, admin):
     v = book_visit(client, riya).json()
     wrong = "0000" if v["otp"] != "0000" else "1111"
     for otp in (wrong, "", None, "૧૨૩૪"):
-        assert_error(check_in(client, admin, 1, otp), 400, "Wrong OTP")
-    r = check_in(client, admin, 1, v["otp"])
+        assert_error(check_in(client, admin, v["id"], otp), 400, "Wrong OTP")
+    r = check_in(client, admin, v["id"], v["otp"])
     assert r.status_code == 200
     assert r.json() == {**v, "status": "checked_in", "checked_in_at": r.json()["checked_in_at"]}
     assert r.json()["checked_in_at"].endswith("Z")
-    assert_error(check_in(client, admin, 1, v["otp"]), 409, "This visit is already checked in")
+    assert_error(check_in(client, admin, v["id"], v["otp"]), 409, "This visit is already checked in")
     assert_error(check_in(client, admin, 99, "1234"), 404, "Visit not found")
 
 

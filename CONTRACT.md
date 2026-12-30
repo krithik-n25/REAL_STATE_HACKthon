@@ -724,3 +724,50 @@ Search results (FilterBar and Ask Aashray share one result, the last one wins):
 - "Show all (dimmed)": they are drawn at opacity 0.08.
 - Text: "12 flats match · 3 BHK · under ₹90 L". Flat Types shows only the types that match.
 - Choosing another building resets the filters.
+
+---
+## 10. Phase 5-B – Real buying flow (30 Dec)
+
+The real Indian process: free visit → booking with a small token → allotment letter → Agreement for Sale →
+payment plan → stage payments → possession. This section adds to sections 3–9 and wins where they differ.
+It is built in parts; each part adds its own sub-section here when it is finished.
+
+### 10.1 Agreed rules (differences from the first plan)
+- **Booking again after a cancel:** `bookings.unit_id` becomes unique among confirmed bookings only
+  (unique index WHERE status = 'confirmed'). The database still refuses a double booking, and cancelled
+  bookings stay on record. (Part 2)
+- **RBI loan limit:** the slab is chosen by the LOAN amount, as RBI does: up to ₹30 L → 90%,
+  up to ₹75 L → 80%, above ₹75 L → 75% of the property cost. (Part 4)
+- **Buyer's own share:** open demand letters count too, so two open letters never ask for the same share twice. (Part 5)
+- **PATCH /api/payment-demands/{id}/pay and payDemand()** are removed: every payment needs a reference number. (Part 5)
+
+### 10.2 Visit first, then decide
+A site visit is free: no price or token appears in the visit form or in the API.
+Booking in a building opens only when the buyer has a visit THERE that is checked in (OTP) and answered "interested".
+
+New columns in `site_visits`:
+| Column | Type | Default |
+|---|---|---|
+| decision | pending · interested · not_interested | pending |
+| decided_at | TEXT | null |
+
+SiteVisit (section 4) gets: "project_id": 1, "project_name": "Aashray Residency",
+"decision": "pending", "decided_at": null
+
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| POST | /api/site-visits/{visit_id}/decision | B (own) | {"decision": "interested"} or "not_interested" | 200 SiteVisit | 404 "Visit not found" · 403 "This is not your visit" · 400 "decision must be interested or not_interested" · 409 "Finish your site visit first" |
+| GET | /api/bookings/eligibility?unit_id=9 | B | – | 200 {"can_book": true, "reason": null, "visit_id": 4} | 404 "Flat not found" |
+
+- The answer can be changed later (the last one counts).
+- Not eligible → {"can_book": false, "reason": "...", "visit_id": null}. Reasons, first match wins:
+  "Tell us if you liked the visit to continue" (visited, no "yes") ·
+  "Your visit is scheduled – booking opens after the visit" · "Book a free site visit first"
+
+| api.js function | Input | Output | Endpoint |
+|---|---|---|---|
+| decideVisit(visitId, decision) | number, string | SiteVisit | POST /api/site-visits/{id}/decision |
+| getBookingEligibility(unitId) | number | {can_book, reason, visit_id} | GET /api/bookings/eligibility?unit_id= |
+
+Seed: Arjun has one checked-in visit to A-302 with the answer "interested". Riya has no visit and no booking.
+Pages: "My Payments" is now called "My Home" (the route stays /my-payments).

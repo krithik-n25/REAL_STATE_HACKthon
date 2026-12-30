@@ -316,7 +316,19 @@ function demandJson(d) {
 }
 
 // ---------- site visits ----------
-const siteVisits = [];
+const siteVisits = [{
+  id: 1,
+  buyer_id: 2,
+  unit_id: units.find((u) => u.project_id === 1 && u.unit_no === 'A-302').id,
+  visit_at: '2026-06-08T10:00:00Z',
+  visit_needs: [],
+  otp: '4821',
+  status: 'checked_in',
+  checked_in_at: '2026-06-08T10:05:00Z',
+  created_at: '2026-06-05T09:00:00Z',
+  decision: 'interested',
+  decided_at: '2026-06-08T12:00:00Z',
+}];
 const SLOTS = ['10:00', '12:00', '15:00', '17:00'];
 
 function visitJson(v) {
@@ -328,11 +340,15 @@ function visitJson(v) {
     buyer_name: buyer ? buyer.name : '',
     unit_id: v.unit_id,
     unit_no: unit ? unit.unit_no : null,
+    project_id: unit ? unit.project_id : null,
+    project_name: unit ? findProject(unit.project_id).name : null,
     visit_at: v.visit_at,
     visit_needs: [...v.visit_needs],
     otp: v.otp,
     status: v.status,
     checked_in_at: v.checked_in_at,
+    decision: v.decision,
+    decided_at: v.decided_at,
   };
 }
 
@@ -757,6 +773,8 @@ export function createSiteVisit(token, data = {}) {
     status: 'scheduled',
     checked_in_at: null,
     created_at: nowIso(),
+    decision: 'pending',
+    decided_at: null,
   };
   siteVisits.push(v);
   return visitJson(v);
@@ -776,6 +794,33 @@ export function checkInVisit(visitId, otp) {
   v.status = 'checked_in';
   v.checked_in_at = nowIso();
   return visitJson(v);
+}
+
+// ======================= Phase 5-B =======================
+export function decideVisit(token, visitId, decision) {
+  const user = requireRole(token, ['buyer']);
+  const v = siteVisits.find((x) => x.id === Number(visitId));
+  if (!v) fail('Visit not found');
+  if (v.buyer_id !== user.id) fail('This is not your visit');
+  if (!['interested', 'not_interested'].includes(decision)) fail('decision must be interested or not_interested');
+  if (v.status !== 'checked_in') fail('Finish your site visit first');
+  v.decision = decision;
+  v.decided_at = nowIso();
+  return visitJson(v);
+}
+
+export function getBookingEligibility(token, unitId) {
+  const user = requireRole(token, ['buyer']);
+  const u = findUnit(unitId);
+  if (!u) fail('Flat not found');
+  const visits = siteVisits.filter((v) => v.buyer_id === user.id && findUnit(v.unit_id)?.project_id === u.project_id);
+  const done = visits.filter((v) => v.status === 'checked_in');
+  const yes = done.find((v) => v.decision === 'interested');
+  if (yes) return { can_book: true, reason: null, visit_id: yes.id };
+  let reason = 'Book a free site visit first';
+  if (done.length) reason = 'Tell us if you liked the visit to continue';
+  else if (visits.length) reason = 'Your visit is scheduled – booking opens after the visit';
+  return { can_book: false, reason, visit_id: null };
 }
 
 // GET /api/admin/summary?project_id= (CONTRACT 8.8) – numbers for ONE project.

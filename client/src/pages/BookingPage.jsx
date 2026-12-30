@@ -239,7 +239,7 @@ export default function BookingPage() {
           </div>
           <p className="done-lock"><Lock size={17} /> This flat is now locked – nobody else can book it.</p>
           <div className="p3-actions" style={{ justifyContent: 'center' }}>
-            <Link to="/my-payments" className="btn btn-primary"><Wallet size={17} /> Go to My Payments <ArrowUpRight size={16} /></Link>
+            <Link to="/my-payments" className="btn btn-primary"><Wallet size={17} /> Go to My Home <ArrowUpRight size={16} /></Link>
             <Link to={towerLink} className="btn btn-outline"><Home size={16} /> Back to tower</Link>
           </div>
         </motion.div>

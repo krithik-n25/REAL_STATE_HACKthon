@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { CalendarDays, Clock, KeyRound, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowUpRight, CalendarDays, Clock, KeyRound, ShieldCheck } from 'lucide-react';
 import { visitDay, visitSlot } from './SiteVisitForm.jsx';
 import '../styles/phase3.css';
 import '../styles/phase4.css';
+import '../styles/phase5b.css';
 
 const NEED_LABEL = {
   wheelchair: 'Wheelchair',
@@ -17,6 +19,8 @@ function StatusChip({ status }) {
     : <span className="chip chip--visit-due"><span className="dot dot--visit-due" /> Scheduled</span>;
 }
 
+const DECISION_LABEL = { interested: 'Wants to book', not_interested: 'Not now', pending: 'No answer yet' };
+
 function Needs({ list }) {
   if (!list || list.length === 0) return <span className="muted">–</span>;
   return (
@@ -26,9 +30,9 @@ function Needs({ list }) {
   );
 }
 
-// Buyer: cards with the OTP to show at the site.
+// Buyer: cards with the OTP to show at the site; afterwards the answer, which can be changed (onDecide).
 // Admin (onCheckIn given): table + OTP input per scheduled visit. The admin types the OTP the buyer shows.
-export default function VisitList({ visits, onCheckIn }) {
+export default function VisitList({ visits, onCheckIn, onDecide }) {
   if (onCheckIn) return <AdminVisitTable visits={visits} onCheckIn={onCheckIn} />;
 
   return (
@@ -37,7 +41,7 @@ export default function VisitList({ visits, onCheckIn }) {
         <article key={v.id} className={`card visit-card ${v.status === 'checked_in' ? 'is-done' : ''}`}>
           <div className="visit-card-top">
             <div>
-              <p className="eyebrow">Flat</p>
+              <p className="eyebrow">{v.project_name || 'Flat'}</p>
               <h3 className="visit-unit">{v.unit_no || '–'}</h3>
             </div>
             <StatusChip status={v.status} />
@@ -51,6 +55,18 @@ export default function VisitList({ visits, onCheckIn }) {
             <div className="visit-otp">
               <span><KeyRound size={14} /> OTP to show at the site</span>
               <strong>{v.otp}</strong>
+            </div>
+          )}
+          {v.decision === 'interested' && (
+            <div className="visit-answer">
+              <p className="muted small">You said: Yes, I want to book</p>
+              <Link to={`/?project=${v.project_id}#explore`} className="btn btn-primary btn-sm">Choose your flat <ArrowUpRight size={15} /></Link>
+            </div>
+          )}
+          {v.decision === 'not_interested' && (
+            <div className="visit-answer">
+              <p className="muted small">You said: Not now</p>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => onDecide(v, 'interested')}>I want to book after all</button>
             </div>
           )}
         </article>
@@ -83,6 +99,7 @@ function AdminVisitTable({ visits, onCheckIn }) {
             <th>Day · slot</th>
             <th>Needs</th>
             <th>Status</th>
+            <th>Buyer's answer</th>
             <th>Check in</th>
           </tr>
         </thead>
@@ -94,6 +111,7 @@ function AdminVisitTable({ visits, onCheckIn }) {
               <td className="num">{visitDay(v.visit_at)} · {visitSlot(v.visit_at)}</td>
               <td><Needs list={v.visit_needs} /></td>
               <td><StatusChip status={v.status} /></td>
+              <td>{v.status === 'checked_in' ? DECISION_LABEL[v.decision] : <span className="muted">–</span>}</td>
               <td>
                 {v.status === 'scheduled' ? (
                   <form className="otp-check" onSubmit={(e) => { e.preventDefault(); check(v); }}>

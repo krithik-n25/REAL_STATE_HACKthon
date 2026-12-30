@@ -63,6 +63,7 @@ export const holdUnit = (unitId) => USE_MOCK ? mockCall(() => mock.holdUnit(getT
 export const releaseHold = (unitId) => USE_MOCK ? mockCall(() => mock.releaseHold(getToken(), unitId)) : request('DELETE', `/api/units/${unitId}/hold`);
 export const createBooking = (data) => USE_MOCK ? mockCall(() => mock.createBooking(getToken(), data)) : request('POST', '/api/bookings', data);
 export const getMyBooking = () => USE_MOCK ? mockCall(() => mock.getMyBooking(getToken())) : request('GET', '/api/bookings/mine');
+export const getBookingEligibility = (unitId) => USE_MOCK ? mockCall(() => mock.getBookingEligibility(getToken(), unitId)) : request('GET', `/api/bookings/eligibility?unit_id=${unitId}`);
 export const getAllBookings = async () => USE_MOCK ? mockCall(() => mock.getAllBookings()) : (await request('GET', '/api/bookings')).bookings;
 export const getMilestones = async (projectId = 1) => USE_MOCK ? mockCall(() => mock.getMilestones(projectId)) : (await request('GET', `/api/milestones?project_id=${projectId}`)).milestones;
 export const getPaymentDemands = async (bookingId) => USE_MOCK ? mockCall(() => mock.getPaymentDemands(getToken(), bookingId)) : (await request('GET', `/api/payment-demands?booking_id=${bookingId}`)).payment_demands;
@@ -78,6 +79,7 @@ export const askAI = (question, projectId = 1) => USE_MOCK ? mockCall(() => mock
 export const createSiteVisit = (data) => USE_MOCK ? mockCall(() => mock.createSiteVisit(getToken(), data)) : request('POST', '/api/site-visits', data);
 export const getSiteVisits = async () => USE_MOCK ? mockCall(() => mock.getSiteVisits(getToken())) : (await request('GET', '/api/site-visits')).site_visits;
 export const checkInVisit = (visitId, otp) => USE_MOCK ? mockCall(() => mock.checkInVisit(visitId, otp)) : request('POST', `/api/site-visits/${visitId}/check-in`, { otp });
+export const decideVisit = (visitId, decision) => USE_MOCK ? mockCall(() => mock.decideVisit(getToken(), visitId, decision)) : request('POST', `/api/site-visits/${visitId}/decision`, { decision });
 export const getAdminSummary = (projectId = 1) => USE_MOCK ? mockCall(() => mock.getAdminSummary(projectId)) : request('GET', `/api/admin/summary?project_id=${projectId}`);
 
 // ---------- Phase 5-A ----------

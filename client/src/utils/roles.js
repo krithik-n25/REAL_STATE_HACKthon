@@ -18,7 +18,7 @@ export const ROLE_CARDS = [
 
 export const NAV_LINKS = {
   guest:         [{ to: '/', label: 'Explore' }, { to: '/company', label: 'Company' }],
-  buyer:         [{ to: '/', label: 'Explore' }, { to: '/company', label: 'Company' }, { to: '/my-payments', label: 'My Payments' }],
+  buyer:         [{ to: '/', label: 'Explore' }, { to: '/company', label: 'Company' }, { to: '/my-payments', label: 'My Home' }],
   site_engineer: [{ to: '/', label: 'Explore' }, { to: '/company', label: 'Company' }, { to: '/engineer', label: 'Engineer Desk' }],
   admin:         [{ to: '/', label: 'Explore' }, { to: '/company', label: 'Company' }, { to: '/admin', label: 'Admin Desk' }],
 };

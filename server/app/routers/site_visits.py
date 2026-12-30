@@ -16,8 +16,9 @@ router = APIRouter()
 SLOTS = ("10:00:00", "12:00:00", "15:00:00", "17:00:00")
 
 VISIT_SQL = (
-    "SELECT v.*, b.name AS buyer_name, u.unit_no FROM site_visits v "
-    "JOIN users b ON b.id = v.buyer_id LEFT JOIN units u ON u.id = v.unit_id "
+    "SELECT v.*, b.name AS buyer_name, u.unit_no, u.project_id, p.name AS project_name "
+    "FROM site_visits v JOIN users b ON b.id = v.buyer_id "
+    "LEFT JOIN units u ON u.id = v.unit_id LEFT JOIN projects p ON p.id = u.project_id "
 )
 
 
@@ -32,6 +33,10 @@ class CheckIn(BaseModel):
     otp: str | None = None
 
 
+class Decision(BaseModel):
+    decision: str | None = None
+
+
 def visit_to_json(row) -> dict:
     """Contains the otp: only for the buyer who booked the visit and for admins."""
     return {
@@ -40,11 +45,15 @@ def visit_to_json(row) -> dict:
         "buyer_name": row["buyer_name"],
         "unit_id": row["unit_id"],
         "unit_no": row["unit_no"],
+        "project_id": row["project_id"],
+        "project_name": row["project_name"],
         "visit_at": row["visit_at"],
         "visit_needs": json.loads(row["visit_needs"]),
         "otp": row["otp"],
         "status": row["status"],
         "checked_in_at": row["checked_in_at"],
+        "decision": row["decision"],
+        "decided_at": row["decided_at"],
     }
 
 
@@ -119,6 +128,32 @@ def check_in(
         conn.execute(
             "UPDATE site_visits SET status = 'checked_in', checked_in_at = ? WHERE id = ?",
             (now_iso(), visit_id),
+        )
+        visit = get_visit(conn, visit_id)
+    return visit_to_json(visit)
+
+
+@router.post("/{visit_id}/decision")
+def decide(
+    visit_id: int,
+    body: Decision,
+    user: dict = Depends(require_role("buyer")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    """The buyer's own answer to "How was your visit?". It can be changed later."""
+    with transaction(conn):
+        visit = get_visit(conn, visit_id)
+        if visit is None:
+            api_error(404, "Visit not found")
+        if visit["buyer_id"] != user["id"]:
+            api_error(403, "This is not your visit")
+        if body.decision not in ("interested", "not_interested"):
+            api_error(400, "decision must be interested or not_interested")
+        if visit["status"] != "checked_in":
+            api_error(409, "Finish your site visit first")
+        conn.execute(
+            "UPDATE site_visits SET decision = ?, decided_at = ? WHERE id = ?",
+            (body.decision, now_iso(), visit_id),
         )
         visit = get_visit(conn, visit_id)
     return visit_to_json(visit)

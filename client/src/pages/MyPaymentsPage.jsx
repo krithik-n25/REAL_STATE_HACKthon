@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { ArrowUpRight, Building2, CalendarDays, Wallet, KeyRound, ShieldCheck, Home } from 'lucide-react';
-import { getMilestones, getMyBooking, getProject, getSiteVisits, payDemand } from '../api/api.js';
+import { decideVisit, getMilestones, getMyBooking, getProject, getSiteVisits, payDemand } from '../api/api.js';
 import { formatDate, formatRupees } from '../utils/format.js';
 import DemandCard from '../components/DemandCard.jsx';
 import MilestoneTimeline from '../components/MilestoneTimeline.jsx';
+import VisitDecisionCard from '../components/VisitDecisionCard.jsx';
 import VisitList from '../components/VisitList.jsx';
 import '../styles/phase3.css';
 
@@ -28,13 +29,21 @@ export default function MyPaymentsPage() {
   const [visits, setVisits] = useState([]);
   const [visitsError, setVisitsError] = useState('');
 
+  const loadVisits = useCallback(() => getSiteVisits()
+    .then((list) => { setVisits(list); setVisitsError(''); })
+    .catch((e) => setVisitsError(e.message)), []);
+
+  // Keep the visits fresh, so the "How was your visit?" card appears right after the check-in.
+  useEffect(() => {
+    loadVisits();
+    const timer = setInterval(loadVisits, 5000);
+    return () => clearInterval(timer);
+  }, [loadVisits]);
+
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     setError('');
     try {
-      getSiteVisits()
-        .then((list) => { setVisits(list); setVisitsError(''); })
-        .catch((e) => setVisitsError(e.message));
       const data = await getMyBooking();
       setMine(data);
       if (data.unit) {
@@ -66,10 +75,20 @@ export default function MyPaymentsPage() {
     }
   }
 
+  async function decide(visit, decision) {
+    try {
+      await decideVisit(visit.id, decision);
+      toast.success(decision === 'interested' ? 'Booking is open – choose your flat' : 'No problem. You can change your answer any time');
+      await loadVisits();
+    } catch (e) {
+      toast.error(e.message);
+    }
+  }
+
   const header = (
     <div className="section-head">
       <motion.h1 className="section-title" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7 }}>
-        My <em>Payments</em>
+        My <em>Home</em>
       </motion.h1>
       <p className="section-lead">
         Every instalment is linked to a construction milestone. You see the site engineer's photo before you pay a rupee.
@@ -81,7 +100,7 @@ export default function MyPaymentsPage() {
     return (
       <section className="section p3-page">
         {header}
-        <div className="center-state"><div className="spinner" /><p className="muted">Loading your payments…</p></div>
+        <div className="center-state"><div className="spinner" /><p className="muted">Loading your home…</p></div>
       </section>
     );
   }
@@ -98,15 +117,19 @@ export default function MyPaymentsPage() {
     );
   }
 
+  const decisionCards = visits
+    .filter((v) => v.status === 'checked_in' && v.decision === 'pending')
+    .map((v) => <VisitDecisionCard key={v.id} visit={v} onDecide={decide} />);
+
   // Phase 4: "My site visits" – shown with or without a booking.
   const visitsSection = (
     <motion.div className="card" style={{ padding: '1.8rem', marginTop: '1rem' }} {...rise(0.2)}>
       <h2 className="section-title-sm" style={{ fontSize: '1.3rem', marginBottom: '1.2rem' }}>My site <em>visits</em></h2>
       {visitsError && <p className="field-error">{visitsError}</p>}
       {!visitsError && visits.length === 0 && (
-        <p className="muted">No visits booked yet. Open any flat on the tower and tap "Book a site visit".</p>
+        <p className="muted">No visits booked yet. Open any flat on the tower and tap "Book a FREE site visit".</p>
       )}
-      {visits.length > 0 && <VisitList visits={visits} />}
+      {visits.length > 0 && <VisitList visits={visits} onDecide={decide} />}
     </motion.div>
   );
 
@@ -114,10 +137,11 @@ export default function MyPaymentsPage() {
     return (
       <section className="section p3-page">
         {header}
+        {decisionCards}
         <motion.div className="card p3-empty" {...rise()}>
           <span className="p3-empty-icon"><Home size={28} /></span>
           <h2 className="section-title">You haven't booked <em>a flat yet</em></h2>
-          <p className="section-lead">Pick a flat on the live tower – your payments and the builder's photo proof will show up here.</p>
+          <p className="section-lead">Start with a free site visit. Once you have seen the building and said yes, you can book – your payments and the builder's photo proof will show up here.</p>
           <Link to="/#explore" className="btn btn-primary">Explore flats <ArrowUpRight size={16} /></Link>
         </motion.div>
         {visitsSection}
@@ -131,6 +155,7 @@ export default function MyPaymentsPage() {
   return (
     <section className="section p3-page">
       {header}
+      {decisionCards}
 
       <div className="p3-stack">
         <motion.div className="card pay-head" {...rise()}>

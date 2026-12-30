@@ -1,0 +1,13 @@
+/* Phase 5-B – the real buying flow. Colours come from theme.css only. */
+
+/* ---------- visit first (flat panel + My Home) ---------- */
+.visit-gate { margin-top: 0.55rem; text-align: center; font-size: 0.85rem; color: var(--color-muted); }
+.visit-gate + .btn { margin-top: 0.6rem; }
+.visit-gate-card { display: flex; flex-direction: column; gap: 0.7rem; padding: 1rem; border-radius: var(--radius-sm); background: var(--bg-soft); }
+.visit-gate-card .visit-gate { margin: 0; color: var(--color-text); font-weight: 500; }
+.visit-gate-facts { display: flex; justify-content: center; gap: 1.2rem; font-size: 0.9rem; }
+.visit-gate-facts span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.visit-gate-facts svg { color: var(--accent-deep); }
+
+.card.visit-ask { display: flex; flex-direction: column; align-items: flex-start; gap: 0.9rem; padding: 2.2rem; margin-bottom: 1.2rem; background: var(--gradient-warm); }
+.visit-answer { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; margin-top: auto; }

@@ -79,7 +79,7 @@ export default function SiteVisitForm({ unit, onClose }) {
       >
         <header className="modal-head">
           <div>
-            <p className="eyebrow">Site visit · {unit.unit_no}</p>
+            <p className="eyebrow">Free site visit · {unit.unit_no}</p>
             <h2 className="modal-title">{visit ? <>You're <em>booked</em></> : <>Visit your <em>home</em></>}</h2>
           </div>
           <button type="button" className="icon-btn glass-circle" onClick={onClose} aria-label="Close"><X size={18} /></button>
@@ -97,7 +97,7 @@ export default function SiteVisitForm({ unit, onClose }) {
               <span><CalendarDays size={15} /> {visitDay(visit.visit_at)}</span>
               <span><Clock size={15} /> {visitSlot(visit.visit_at)}</span>
             </div>
-            <p className="muted small">You'll also find it in My Payments → My site visits.</p>
+            <p className="muted small">You'll also find it in My Home → My site visits. After the visit, tell us there if you liked it.</p>
             <button type="button" className="btn btn-primary btn-block" onClick={onClose}>Done</button>
           </div>
         ) : (
@@ -137,7 +137,7 @@ export default function SiteVisitForm({ unit, onClose }) {
             </div>
 
             <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-              {busy ? <span className="spinner spinner--sm" /> : <CalendarDays size={17} />} Book site visit
+              {busy ? <span className="spinner spinner--sm" /> : <CalendarDays size={17} />} Book my FREE visit
             </button>
           </form>
         )}

@@ -247,6 +247,20 @@ def seed_arjun_payment(conn):
     )
 
 
+def seed_arjun_visit(conn):
+    """Arjun visited, was checked in by OTP and said yes before he booked."""
+    unit_id = conn.execute(
+        "SELECT unit_id FROM bookings WHERE buyer_id = ?", (ARJUN,)
+    ).fetchone()["unit_id"]
+    conn.execute(
+        "INSERT INTO site_visits (buyer_id, unit_id, visit_at, otp, status, checked_in_at, "
+        "created_at, decision, decided_at) VALUES (?, ?, '2026-11-18T10:00:00Z', '4821', "
+        "'checked_in', '2026-11-18T10:05:00Z', '2026-11-15T09:00:00Z', 'interested', "
+        "'2026-11-18T12:00:00Z')",
+        (ARJUN, unit_id),
+    )
+
+
 def seed():
     DB_PATH.unlink(missing_ok=True)
     conn = get_conn()
@@ -258,6 +272,7 @@ def seed():
         photos = seed_photos()
         for project in PROJECTS:
             seed_project(conn, project, photos)
+        seed_arjun_visit(conn)
         seed_arjun_payment(conn)
         conn.execute("COMMIT")
         flats = conn.execute("SELECT COUNT(*) FROM units").fetchone()[0]

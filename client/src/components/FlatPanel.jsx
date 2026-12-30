@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
-import { X, ArrowUpDown, Accessibility, HeartHandshake, ArrowUpRight, Box, Compass, LogIn, CalendarDays } from 'lucide-react';
+import { X, ArrowUpDown, Accessibility, HeartHandshake, ArrowUpRight, Box, Compass, LogIn } from 'lucide-react';
 import { getUnit } from '../api/api.js';
 import { capitalize, floorLabel, shownStatus, STATUS_LABEL } from '../utils/format.js';
 import PriceBreakdown from './PriceBreakdown.jsx';
@@ -11,8 +11,7 @@ import { flatPlan, viewLabel } from './flat/floorPlans.js';
 import ReadAloudButton from './ReadAloudButton.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSeniorMode } from '../context/SeniorModeContext.jsx';
-import { isMyHold } from '../utils/myHolds.js';
-import SiteVisitForm from './SiteVisitForm.jsx';
+import BuyerFlatActions from './BuyerFlatActions.jsx';
 
 // The Honest Flat Card. Fetches GET /api/units/{id} whenever the selected flat
 // (or its live status from polling) changes.
@@ -25,7 +24,6 @@ export default function FlatPanel({ unitId, liveStatus, builtFloors = null, floo
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const [showInterior, setShowInterior] = useState(false);
-  const [showVisit, setShowVisit] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,7 +38,6 @@ export default function FlatPanel({ unitId, liveStatus, builtFloors = null, floo
   }, [unitId, liveStatus, reload]);
 
   const closeInterior = useCallback(() => setShowInterior(false), []);
-  const closeVisit = useCallback(() => setShowVisit(false), []);
 
   const unit = data && data.unit.id === unitId ? data.unit : null;
   const bhk = unit?.bhk;
@@ -142,54 +139,24 @@ export default function FlatPanel({ unitId, liveStatus, builtFloors = null, floo
           )}
 
           <div className="flat-panel-cta">
-            {unit.status === 'booked' && (
+            {/* Buyers: visit first, then book (Phase 5-B). Guests log in; engineer and admin only look. */}
+            {role === 'buyer' && <BuyerFlatActions unit={unit} userId={user && user.id} />}
+            {role === 'guest' && unit.status === 'booked' && (
+              <button type="button" className="btn btn-block" disabled>Not available</button>
+            )}
+            {role === 'guest' && unit.status !== 'booked' && (
+              <button type="button" className="btn btn-primary btn-block" onClick={() => navigate(`/login/buyer?next=${encodeURIComponent(`/?project=${unit.project_id}#explore`)}`)}>
+                <LogIn size={17} /> Login to book a FREE site visit <ArrowUpRight size={18} />
+              </button>
+            )}
+            {(role === 'site_engineer' || role === 'admin') && (
               <button type="button" className="btn btn-block" disabled>
-                Not available
-              </button>
-            )}
-            {unit.status === 'on_hold' && role === 'buyer' && isMyHold(user && user.id, unit.id) && (
-              <button type="button" className="btn btn-primary btn-block" onClick={() => navigate(`/book/${unit.id}`)}>
-                Continue your booking <ArrowUpRight size={18} />
-              </button>
-            )}
-            {unit.status === 'on_hold' && !(role === 'buyer' && isMyHold(user && user.id, unit.id)) && (
-              <button type="button" className="btn btn-block" disabled>
-                On hold by another buyer
-              </button>
-            )}
-            {unit.status === 'available' && role === 'guest' && (
-              <button type="button" className="btn btn-primary btn-block" onClick={() => navigate(`/login/buyer?next=${encodeURIComponent(`/book/${unit.id}`)}`)}>
-                <LogIn size={17} /> Login as buyer to book <ArrowUpRight size={18} />
-              </button>
-            )}
-            {unit.status === 'available' && role === 'buyer' && (
-              <button type="button" className="btn btn-primary btn-block" onClick={() => navigate(`/book/${unit.id}`)}>
-                Book this flat <ArrowUpRight size={18} />
-              </button>
-            )}
-            {unit.status === 'available' && (role === 'site_engineer' || role === 'admin') && (
-              <button type="button" className="btn btn-block" disabled>
-                Only buyers can book
-              </button>
-            )}
-            {/* Site visit (Phase 4): buyers book it, guests are asked to log in, engineer/admin don't see it. */}
-            {role === 'buyer' && (
-              <button type="button" className="btn btn-outline btn-block flat-visit-btn" onClick={() => setShowVisit(true)}>
-                <CalendarDays size={17} /> Book a site visit
-              </button>
-            )}
-            {role === 'guest' && (
-              <button type="button" className="btn btn-outline btn-block flat-visit-btn" onClick={() => navigate(`/login/buyer?next=${encodeURIComponent(`/?project=${unit.project_id}#explore`)}`)}>
-                <CalendarDays size={17} /> Login as buyer to book a visit
+                {unit.status === 'booked' ? 'Not available' : 'Only buyers can book'}
               </button>
             )}
           </div>
         </div>
       )}
-
-      <AnimatePresence>
-        {showVisit && unit && <SiteVisitForm key="visit" unit={unit} onClose={closeVisit} />}
-      </AnimatePresence>
 
       <AnimatePresence>
         {showInterior && unit && (
