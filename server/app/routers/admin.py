@@ -23,16 +23,15 @@ def summary(
     units = "SELECT COUNT(*) FROM units WHERE project_id = ?"
     # Floor 0 is the first built floor, so 3 built floors = floors 0, 1 and 2.
     built = "(SELECT built_floors FROM projects p WHERE p.id = units.project_id)"
-    demands = (
+    demanded = number(
         "SELECT COALESCE(SUM(d.amount), 0) FROM payment_demands d "
         "JOIN bookings b ON b.id = d.booking_id JOIN units u ON u.id = b.unit_id "
-        "WHERE u.project_id = ? AND d.status = "
+        "WHERE u.project_id = ?"
     )
-    # Tokens, agreement amounts and refunds (negative). Stamp duty goes to the government, not to us.
-    received = number(
+    payments = (
         "SELECT COALESCE(SUM(p.amount), 0) FROM payments p "
         "JOIN bookings b ON b.id = p.booking_id JOIN units u ON u.id = b.unit_id "
-        "WHERE u.project_id = ? AND p.kind != 'govt_charges'"
+        "WHERE u.project_id = ? AND p.kind "
     )
     return {
         "total_units": number(units),
@@ -44,8 +43,9 @@ def summary(
         ),
         "on_hold_units": number(units + " AND status = 'on_hold'"),
         "booked_units": number(units + " AND status = 'booked'"),
-        "total_collected": received + number(demands + "'paid'"),
-        "total_pending": number(demands + "'due'"),  # overdue is stored as due
+        # Refunds are negative. Stamp duty goes to the government, not to us.
+        "total_collected": number(payments + "!= 'govt_charges'"),
+        "total_pending": demanded - number(payments + "= 'stage'"),
         "pending_proofs": number(
             "SELECT COUNT(*) FROM milestones WHERE project_id = ? AND status = 'pending'"
         ),

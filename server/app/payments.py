@@ -55,6 +55,22 @@ def cancel_until(booking) -> str | None:
     return until if until >= now_iso() else None
 
 
+def split_shares(conn: sqlite3.Connection, booking, unit, amount: int) -> tuple[int, int]:
+    """(buyer_share, bank_share) of a stage. Banks pay only after the buyer's own share is used up."""
+    if booking["payment_plan"] == "self":
+        return amount, 0
+    own_contribution = property_cost(unit) - booking["loan_amount"]
+    # Token and agreement money, plus every buyer share already asked for (paid or still open).
+    committed = conn.execute(
+        "SELECT (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :id "
+        "AND kind IN ('token', 'agreement')) + "
+        "(SELECT COALESCE(SUM(buyer_share), 0) FROM payment_demands WHERE booking_id = :id)",
+        {"id": booking["id"]},
+    ).fetchone()[0]
+    buyer_share = min(amount, max(0, own_contribution - committed))
+    return buyer_share, amount - buyer_share
+
+
 def loan_summary(booking, unit, payments: list[dict]) -> dict:
     """Who pays what. Government charges are never part of the property cost or the loan."""
     cost = property_cost(unit)

@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { ArrowUpRight, Building2, Plus, X, Send, ShieldCheck, Info, Phone, CalendarDays, Users, ClipboardList, MapPinCheck, Map as MapIcon, BadgeInfo } from 'lucide-react';
-import { checkInVisit, createPaymentDemand, getAllBookings, getMilestones, getPaymentDemands, getSiteVisits } from '../api/api.js';
+import { checkInVisit, createPaymentDemand, getAllBookings, getMilestones, getPaymentDemands, getSiteVisits, recordBankDisbursement } from '../api/api.js';
 import { formatDate, formatRupees } from '../utils/format.js';
 import { stageLabel } from '../utils/booking.js';
 import BookingSteps from '../components/BookingSteps.jsx';
@@ -105,7 +105,7 @@ export default function AdminPage() {
         <motion.h1 className="section-title" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7 }}>
           Admin <em>Desk</em>
         </motion.h1>
-        <p className="section-lead">All bookings, milestones and payment demands in one calm place.</p>
+        <p className="section-lead">All bookings, stages and demand letters in one calm place.</p>
       </div>
 
       <motion.div className="card summary-panel" {...rise()}>
@@ -167,7 +167,7 @@ export default function AdminPage() {
       <motion.div className="card table-card" {...rise(0.1)}>
         <div className="table-card-head">
           <h2 className="section-title-sm" style={{ fontSize: '1.3rem', margin: 0 }}>All <em>bookings</em></h2>
-          <p className="p3-hint"><Info size={15} /> Click a booking to see its milestones and raise payment demands.</p>
+          <p className="p3-hint"><Info size={15} /> Click a booking to see its stages and issue demand letters.</p>
         </div>
 
         {loading && <div className="center-state"><div className="spinner" /><p className="muted">Loading bookings…</p></div>}
@@ -232,7 +232,7 @@ export default function AdminPage() {
   );
 }
 
-// Side drawer: one booking → its project's milestones + the demands already raised.
+// Side drawer: one booking → its project's stages + the demand letters already issued.
 function BookingDrawer({ booking, onClose, onChanged, onBooking }) {
   const [milestones, setMilestones] = useState([]);
   const [demands, setDemands] = useState([]);
@@ -243,20 +243,24 @@ function BookingDrawer({ booking, onClose, onChanged, onBooking }) {
   const cancelled = booking.status === 'cancelled';
 
   const load = useCallback(async (quiet = false) => {
-    if (!quiet) setLoading(true);
-    setError('');
+    if (!quiet) { setLoading(true); setError(''); }
     try {
       const [ms, ds] = await Promise.all([getMilestones(booking.project_id), getPaymentDemands(booking.id)]);
       setMilestones(ms);
       setDemands(ds);
     } catch (e) {
-      setError(e.message);
+      if (!quiet) setError(e.message);   // a failed background refresh keeps the drawer as it is
     } finally {
       setLoading(false);
     }
   }, [booking.id, booking.project_id]);
 
-  useEffect(() => { load(); }, [load]);
+  // Refresh in the background, so a new photo or the buyer's payment shows up by itself.
+  useEffect(() => {
+    load();
+    const timer = setInterval(() => load(true), 5000);
+    return () => clearInterval(timer);
+  }, [load]);
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -274,7 +278,7 @@ function BookingDrawer({ booking, onClose, onChanged, onBooking }) {
         milestone_id: m.id,
         due_date: day ? `${day}T00:00:00Z` : '',
       });
-      toast.success(`Demand of ${formatRupees(d.amount)} sent to the buyer`);
+      toast.success(`Demand letter ${d.letter_no} issued for ${formatRupees(d.amount)}`);
       onChanged();
       await load(true);
     } catch (e) {
@@ -282,6 +286,12 @@ function BookingDrawer({ booking, onClose, onChanged, onBooking }) {
     } finally {
       setRaisingId(null);
     }
+  }
+
+  async function recordBank(demand, reference) {
+    await recordBankDisbursement(demand.id, reference);   // errors are shown by ShareForm
+    onChanged();
+    await load(true);
   }
 
   return (
@@ -314,7 +324,7 @@ function BookingDrawer({ booking, onClose, onChanged, onBooking }) {
           {!cancelled && <BookingSteps booking={booking} onBooking={onBooking} />}
           {cancelled
             ? <p>This booking was cancelled on {formatDate(booking.cancelled_at)}. The token of {formatRupees(booking.token_amount)} is refunded and the flat is free again.</p>
-            : <p className="p3-hint"><ShieldCheck size={15} /> Demands are allowed only after the site engineer uploads photo proof.</p>}
+            : <p className="p3-hint"><ShieldCheck size={15} /> A demand letter can be issued only after the site engineer verifies the stage with a photo.</p>}
 
           {loading && <div className="center-state"><div className="spinner" /></div>}
           {!loading && error && (
@@ -332,16 +342,16 @@ function BookingDrawer({ booking, onClose, onChanged, onBooking }) {
                 <div className="adm-ms-head">
                   <div>
                     <p className="adm-ms-name">{m.seq}. {m.name}</p>
-                    <p className="muted small">{m.percent_due}% of the flat price</p>
+                    <p className="muted small">{m.percent_due}% of the property cost</p>
                   </div>
                   <span className={`proof-flag ${hasProof ? 'is-ready' : 'is-missing'}`}>
-                    {hasProof ? '📸 Proof ready' : 'No proof yet'}
+                    {hasProof ? '📸 Verified' : 'Not verified yet'}
                   </span>
                 </div>
 
-                {demand ? (
-                  <DemandCard demand={demand} compact />
-                ) : (
+                {m.seq === 1 && <p className="muted small">Paid through the token and agreement.</p>}
+                {demand && <DemandCard demand={demand} compact onBankPaid={(reference) => recordBank(demand, reference)} />}
+                {m.seq !== 1 && !demand && (
                   <div className="raise-row">
                     <label className="field">
                       <span className="field-label">Due date</span>
@@ -353,7 +363,7 @@ function BookingDrawer({ booking, onClose, onChanged, onBooking }) {
                       />
                     </label>
                     <button type="button" className="btn btn-primary" onClick={() => raise(m)} disabled={raisingId === m.id}>
-                      {raisingId === m.id ? <span className="spinner spinner--sm" /> : <Send size={16} />} Raise payment demand
+                      {raisingId === m.id ? <span className="spinner spinner--sm" /> : <Send size={16} />} Issue demand letter
                     </button>
                   </div>
                 )}

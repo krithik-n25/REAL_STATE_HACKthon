@@ -4,6 +4,7 @@ import { CheckCircle2, Info } from 'lucide-react';
 import { choosePaymentPlan } from '../api/api.js';
 import { formatRupees } from '../utils/format.js';
 import { BANKS } from '../utils/booking.js';
+import MyLoanCard from './MyLoanCard.jsx';
 import '../styles/phase5b.css';
 
 const STEP = 10000;
@@ -13,8 +14,8 @@ function SplitBar({ loan, own }) {
   return (
     <div>
       <div className="split-bar" aria-hidden="true">
-        <span style={{ width: `${bank}%` }} />
-        <span style={{ width: `${100 - bank}%` }} />
+        <span className="is-bank" style={{ width: `${bank}%` }} />
+        <span className="is-buyer" style={{ width: `${100 - bank}%` }} />
       </div>
       <div className="split-legend">
         <span>🏦 Bank <strong>{formatRupees(loan)}</strong></span>
@@ -34,24 +35,7 @@ export default function PaymentPlanCard({ booking, loan, onSaved }) {
   const [error, setError] = useState('');
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
-  if (booking.payment_plan) {
-    const isLoan = booking.payment_plan === 'home_loan';
-    return (
-      <div className="card receipts-card">
-        <h2 className="section-title-sm">Your payment <em>plan</em></h2>
-        {isLoan ? (
-          <>
-            <dl className="receipt-rows">
-              <div><dt>Home loan</dt><dd>{booking.bank_name}</dd></div>
-              <div><dt>Interest and tenure</dt><dd>{booking.interest_rate}% · {booking.tenure_years} years</dd></div>
-              <div><dt>Sanction reference</dt><dd>{booking.sanction_reference}</dd></div>
-            </dl>
-            <SplitBar loan={loan.loan_amount} own={loan.own_contribution} />
-          </>
-        ) : <p>You pay the full property cost of {formatRupees(loan.property_cost)} yourself, stage by stage.</p>}
-      </div>
-    );
-  }
+  if (booking.payment_plan) return <MyLoanCard booking={booking} loan={loan} />;
   if (booking.stage !== 'agreement_signed') return null;
 
   async function save(e) {

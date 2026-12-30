@@ -3,9 +3,10 @@ import shutil
 import tempfile
 from pathlib import Path
 
-# Must happen BEFORE the app is imported, so tests never touch aashray.db.
+# Must happen BEFORE the app is imported, so tests never touch aashray.db or the real photos.
 _tmp = tempfile.TemporaryDirectory(prefix="aashray_test_")
 os.environ["AASHRAY_DB"] = str(Path(_tmp.name) / "test.db")
+os.environ["AASHRAY_UPLOADS"] = str(Path(_tmp.name) / "uploads")
 
 import pytest
 from fastapi.testclient import TestClient

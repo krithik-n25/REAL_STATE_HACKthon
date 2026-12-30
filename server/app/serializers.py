@@ -33,6 +33,7 @@ def booking_to_json(row) -> dict:
 
 
 def milestone_to_json(row) -> dict:
+    """row = a row of milestones.MILESTONE_SQL."""
     return {
         "id": row["id"],
         "project_id": row["project_id"],
@@ -42,11 +43,12 @@ def milestone_to_json(row) -> dict:
         "status": row["status"],
         "proof_url": row["proof_url"],
         "completed_at": row["completed_at"],
+        "verified_by": row["verified_by"],
     }
 
 
 def demand_to_json(row) -> dict:
-    """row = a payment_demands row joined with milestone_name and proof_url."""
+    """row = a row of payment_demands.DEMAND_SQL."""
     # "overdue" is never stored: it is worked out on every read.
     overdue = row["status"] == "due" and row["due_date"] < now_iso()
     return {
@@ -54,10 +56,17 @@ def demand_to_json(row) -> dict:
         "booking_id": row["booking_id"],
         "milestone_id": row["milestone_id"],
         "milestone_name": row["milestone_name"],
+        "letter_no": row["letter_no"],
         "amount": row["amount"],
+        "buyer_share": row["buyer_share"],
+        "bank_share": row["bank_share"],
         "due_date": row["due_date"],
         "status": "overdue" if overdue else row["status"],
         "proof_url": row["proof_url"],
+        "verified_by": row["verified_by"],
+        "verified_at": row["verified_at"],
         "created_at": row["created_at"],
+        "buyer_paid_at": row["buyer_paid_at"],
+        "bank_paid_at": row["bank_paid_at"],
         "paid_at": row["paid_at"],
     }

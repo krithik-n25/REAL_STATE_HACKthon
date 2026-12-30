@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.test_phase2 import assert_error
-from tests.test_phase3 import BAD_UTR, UTR, book, hold, unit
+from tests.test_phase3 import BAD_UTR, UTR, book, demand, hold, unit, upload
 from tests.test_phase4 import (  # noqa: F401 (fixtures)
     NOT_ALLOWED, admin, arjun, book_visit, check_in, engineer, riya)
 
@@ -422,3 +422,179 @@ def test_payment_plan_order_and_roles(client, riya, arjun, engineer, admin, book
         assert_error(choose(client, who, booking_id), 403, NOT_ALLOWED)
     assert_error(choose(client, arjun, booking_id), 403, "This is not your booking")
     assert_error(choose(client, riya, 999), 404, "Booking not found")
+
+
+# ---------- Part 5: demand letters, buyer share + bank share ----------
+# A-201 costs 5017000. "5th slab complete" (milestone 3) is 15% = 752550.
+# With the 80% loan the buyer still owes 1003400 - 501700 = 501700 of their own money.
+SLAB5, TOP_SLAB = 3, 4
+NO_PROOF = "Cannot raise a demand: this milestone has no photo proof yet"
+
+
+@pytest.fixture
+def loan_booking(client, riya, signed):
+    return choose(client, riya, signed["id"]).json()
+
+
+def buyer_pays(client, who, demand_id, reference_no=UTR):
+    return client.post(f"/api/payment-demands/{demand_id}/buyer-payment",
+                       json={"reference_no": reference_no}, headers=who)
+
+
+def bank_pays(client, who, demand_id, reference_no="HDFCDISB20261230"):
+    return client.post(f"/api/payment-demands/{demand_id}/bank-disbursement",
+                       json={"reference_no": reference_no}, headers=who)
+
+
+def test_demand_letter_from_photo_to_paid(client, riya, admin, engineer, loan_booking):
+    booking_id = loan_booking["id"]
+    assert_error(demand(client, admin, booking_id, 1), 400,
+                 "Booking stage is paid through the token and agreement")
+    assert_error(demand(client, admin, booking_id, SLAB5), 400, NO_PROOF)
+    photo = upload(client, engineer, SLAB5).json()
+    assert photo["verified_by"] == "Ramesh Mehta"
+    assert_error(demand(client, admin, booking_id, TOP_SLAB), 400, NO_PROOF)
+
+    r = demand(client, admin, booking_id, SLAB5)
+    assert r.status_code == 201
+    d = r.json()
+    assert (d["amount"], d["buyer_share"], d["bank_share"]) == (752550, 501700, 250850)
+    assert d["letter_no"] == f"AAS/DL/{d['created_at'][:4]}/{d['id']:04d}"
+    assert (d["proof_url"], d["verified_by"], d["verified_at"]) == (
+        photo["proof_url"], "Ramesh Mehta", photo["completed_at"])
+    assert (d["status"], d["buyer_paid_at"], d["bank_paid_at"]) == ("due", None, None)
+
+    r = buyer_pays(client, riya, d["id"])
+    assert r.status_code == 201
+    p = r.json()
+    assert (p["kind"], p["payer"], p["amount"], p["demand_id"], p["reference_no"]) == (
+        "stage", "buyer", 501700, d["id"], UTR)
+    now = mine(client, riya)
+    assert now["demands"][0]["status"] == "partially_paid"
+    assert now["demands"][0]["buyer_paid_at"] == p["paid_at"]
+    assert now["summary"]["pending_amount"] == 250850
+    assert_error(buyer_pays(client, riya, d["id"]), 409, "Your share is already paid")
+
+    r = bank_pays(client, admin, d["id"])
+    assert r.status_code == 201
+    assert (r.json()["payer"], r.json()["amount"]) == ("bank", 250850)
+    assert r.json()["receipt_no"] != p["receipt_no"]
+    assert_error(bank_pays(client, admin, d["id"]), 409, "Bank share already recorded")
+    now = mine(client, riya)
+    assert (now["demands"][0]["status"], now["summary"]["pending_amount"]) == ("paid", 0)
+    assert now["demands"][0]["paid_at"] == now["demands"][0]["bank_paid_at"] == r.json()["paid_at"]
+    loan = now["loan_summary"]
+    assert (loan["buyer_paid"], loan["bank_disbursed"]) == (1003400, 250850)
+    assert loan["pre_emi"] == int(250850 * LOAN["interest_rate"] / 100 / 12 + 0.5)
+
+
+def test_bank_can_pay_before_the_buyer(client, riya, admin, engineer, loan_booking):
+    upload(client, engineer, SLAB5)
+    d = demand(client, admin, loan_booking["id"], SLAB5).json()
+    assert bank_pays(client, admin, d["id"]).status_code == 201
+    assert mine(client, riya)["demands"][0]["status"] == "partially_paid"
+    assert buyer_pays(client, riya, d["id"]).status_code == 201
+    assert mine(client, riya)["demands"][0]["status"] == "paid"
+
+
+def test_own_share_is_never_asked_twice(client, riya, admin, engineer, loan_booking):
+    """An open letter already asks for the buyer's money, so the next letter goes to the bank."""
+    for milestone_id in (SLAB5, TOP_SLAB):
+        upload(client, engineer, milestone_id)
+    first = demand(client, admin, loan_booking["id"], SLAB5).json()
+    second = demand(client, admin, loan_booking["id"], TOP_SLAB).json()
+    assert first["buyer_share"] == 501700
+    assert (second["amount"], second["buyer_share"], second["bank_share"]) == (1003400, 0, 1003400)
+    assert_error(buyer_pays(client, riya, second["id"]), 400, "Nothing to pay from your side for this stage")
+    assert bank_pays(client, admin, second["id"]).status_code == 201
+    assert mine(client, riya)["demands"][1]["status"] == "paid"  # one part only, and it is paid
+
+
+def test_self_funded_buyer_pays_everything(client, riya, admin, engineer, signed):
+    choose(client, riya, signed["id"], plan="self")
+    upload(client, engineer, SLAB5)
+    d = demand(client, admin, signed["id"], SLAB5).json()
+    assert (d["buyer_share"], d["bank_share"]) == (752550, 0)
+    assert_error(bank_pays(client, admin, d["id"]), 400, "This stage has no bank share")
+    assert buyer_pays(client, riya, d["id"]).status_code == 201
+    assert mine(client, riya)["demands"][0]["status"] == "paid"
+
+
+def test_demand_needs_a_payment_plan(client, riya, admin, signed):
+    assert_error(demand(client, admin, signed["id"], 2), 409, "Buyer must choose a payment plan first")
+
+
+def test_stage_payment_errors_and_roles(client, riya, arjun, admin, engineer, loan_booking):
+    upload(client, engineer, SLAB5)
+    booking_id = loan_booking["id"]
+    for who in (riya, engineer):
+        assert_error(demand(client, who, booking_id, SLAB5), 403, NOT_ALLOWED)
+        assert_error(bank_pays(client, who, 1), 403, NOT_ALLOWED)
+        assert_error(client.get(f"/api/payment-demands?booking_id={booking_id}", headers=who), 403, NOT_ALLOWED)
+    d = demand(client, admin, booking_id, SLAB5).json()
+    for who in (admin, engineer):
+        assert_error(buyer_pays(client, who, d["id"]), 403, NOT_ALLOWED)
+    assert_error(client.get("/api/bookings/mine", headers=engineer), 403, NOT_ALLOWED)
+    assert_error(buyer_pays(client, arjun, d["id"]), 403, "This is not your payment")
+    assert_error(buyer_pays(client, riya, 999), 404, "Payment demand not found")
+    assert_error(bank_pays(client, admin, 999), 404, "Payment demand not found")
+    for bad in (None, "", "SHORT1"):
+        assert_error(buyer_pays(client, riya, d["id"], bad), 400, BAD_UTR)
+        assert_error(bank_pays(client, admin, d["id"], bad), 400, BAD_UTR)
+    assert mine(client, riya)["demands"][0]["status"] == "due"
+    r = client.patch(f"/api/payment-demands/{d['id']}/pay", headers=riya)  # removed
+    assert r.status_code in (404, 405) and set(r.json()) == {"error"}
+
+
+def test_arjun_is_a_finished_example(client, arjun, db):
+    m = mine(client, arjun)
+    assert m["project"]["name"] == "Aashray Residency"
+    (d,) = m["demands"]
+    assert (d["milestone_name"], d["amount"], d["buyer_share"], d["bank_share"], d["status"]) == (
+        "Foundation complete", 755700, 503800, 251900, "paid")
+    assert d["verified_by"] == "Ramesh Mehta" and d["proof_url"]
+    assert d["verified_at"] < d["created_at"] < d["buyer_paid_at"] <= d["paid_at"]
+    assert [(p["kind"], p["payer"]) for p in m["payments"]][-2:] == [("stage", "buyer"), ("stage", "bank")]
+    assert (m["loan_summary"]["bank_disbursed"], m["loan_summary"]["pre_emi"]) == (251900, 1784)
+    receipts = [r[0] for r in db.execute("SELECT receipt_no FROM payments")]
+    assert len(receipts) == len(set(receipts))
+
+
+def test_current_step_follows_the_buyer(client, riya, admin, engineer):
+    def step(text):
+        m = mine(client, riya)
+        assert text in m["next_step"]
+        return m["current_step"]
+
+    assert step("free site visit") == 1
+    visit = book_visit(client, riya).json()
+    assert step("OTP") == 3
+    check_in(client, admin, visit["id"], visit["otp"])
+    assert step("liked the visit") == 4
+    decide(client, riya, visit["id"], "not_interested")
+    assert step("another flat") == 1
+    decide(client, riya, visit["id"])
+    assert step("Book your flat") == 5
+    hold(client, riya)
+    booking_id = book(client, riya).json()["id"]
+    assert step("allotment letter") == 6
+    allot(client, admin, booking_id)
+    assert step("Pay the agreement amount") == 7
+    pay_agreement(client, riya, booking_id)
+    assert step("register") == 7
+    register(client, admin, booking_id)
+    assert step("Choose") == 8
+    choose(client, riya, booking_id)
+    assert step("Nothing to pay now") == 9
+    upload(client, engineer, SLAB5)
+    d = demand(client, admin, booking_id, SLAB5).json()
+    assert step("Pay your share for 5th slab complete") == 9
+    buyer_pays(client, riya, d["id"])
+    assert step("bank") == 9
+    bank_pays(client, admin, d["id"])
+    assert step("Nothing to pay now") == 9
+
+
+def test_cancelled_buyer_can_book_again(client, riya, booked):
+    cancel(client, riya, booked["id"])
+    assert mine(client, riya)["current_step"] == 5

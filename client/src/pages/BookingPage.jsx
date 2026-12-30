@@ -5,7 +5,7 @@ import {
   ArrowLeft, ArrowUpRight, Accessibility, Car, Languages, HeartHandshake, Lock, X, Wallet, Home, AlertCircle, ShieldCheck,
 } from 'lucide-react';
 import { createBooking, getUnit, holdUnit, releaseHold } from '../api/api.js';
-import { capitalize, floorLabel, formatRupees, STATUS_LABEL } from '../utils/format.js';
+import { capitalize, floorLabel, formatDateTime, formatRupees, STATUS_LABEL } from '../utils/format.js';
 import { forgetHold, rememberHold } from '../utils/myHolds.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSeniorMode } from '../context/SeniorModeContext.jsx';
@@ -30,13 +30,6 @@ const rise = (delay = 0) => ({
   animate: { opacity: 1, y: 0 },
   transition: { duration: 0.7, delay, ease: [0.22, 1, 0.36, 1] },
 });
-
-function formatDateTime(iso) {
-  if (!iso) return '–';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '–';
-  return d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-}
 
 // Same texts as the backend (CONTRACT 5). The backend checks again and has the final word.
 function validate(f) {

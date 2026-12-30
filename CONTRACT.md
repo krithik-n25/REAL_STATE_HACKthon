@@ -36,6 +36,7 @@ client/.env
   VITE_USE_MOCK=true
 
 server/.env   (never commit; commit server/.env.example)
+  AASHRAY_DB, AASHRAY_UPLOADS   (optional, tests only: another database file and photo folder)
   JWT_SECRET=change-me-aashray
   AI_API_KEY=
   AI_MODEL=<Groq model name, e.g. openai/gpt-oss-120b>
@@ -54,8 +55,8 @@ server/.env   (never commit; commit server/.env.example)
 | bookings.status | confirmed · cancelled |
 | visit_needs items | wheelchair · pickup · gujarati_speaker · senior_assistance |
 | milestones.status | pending · done |
-| payment_demands.status (stored) | due · paid |
-| payment_demands.status (in JSON) | due · paid · overdue  (overdue = due AND due_date < now, computed on read) |
+| payment_demands.status (stored) | due · partially_paid · paid (10.6) |
+| payment_demands.status (in JSON) | due · partially_paid · paid · overdue  (overdue = due AND due_date < now, computed on read) |
 | site_visits.status | scheduled · checked_in |
 | site_visits.slot | 10:00 · 12:00 · 15:00 · 17:00 (stored inside visit_at) |
 | ai language | en · hi · gu |
@@ -199,7 +200,7 @@ CREATE TABLE site_visits (
   | 4 | Top slab complete | 20 | pending |
   | 5 | Finishing & plaster | 25 | pending |
   | 6 | Possession | 15 | pending |
-- Arjun's booking has a paid demand for milestone 2.
+- Arjun's booking has a paid demand for milestone 2 (10.6).
 - Seed copies server/seed_photos/*.jpg into server/uploads/seed/
   and sets proof_url to "/uploads/seed/<file>.jpg".
 
@@ -291,7 +292,7 @@ Rates live in server/app/config.py (demo values).
   "created_at": "2026-12-30T12:10:00Z", "paid_at": null
 }
 ```
-amount = round(total_price × percent_due / 100).
+amount = round(property_cost × percent_due / 100) since Phase 5-B; more fields in 10.6.
 proof_url is a path; frontend shows it as VITE_API_URL + proof_url.
 
 ### MyBooking
@@ -378,7 +379,7 @@ JWT payload: {"user_id": 1, "role": "buyer", "exp": now + 8 hours}, HS256, JWT_S
 | GET | /api/milestones | P | – | 200 {"milestones": [Milestone, ...]} sorted by seq | – |
 | POST | /api/milestones/{milestone_id}/proof | E | multipart form, field "photo" (jpg/png) | 200 Milestone (status "done", proof_url set) | 400 "Photo proof is required" · 400 "Only JPG or PNG photos are allowed" · 404 "Milestone not found" · 409 "This milestone is already done" |
 | POST | /api/payment-demands | A | {"booking_id": 12, "milestone_id": 3, "due_date": "2027-01-20T00:00:00Z"} | 201 PaymentDemand | 400 "due_date is required" · 400 "Cannot raise a demand: this milestone has no photo proof yet" · 404 "Booking not found" · 404 "Milestone not found" · 409 "A demand for this milestone already exists for this booking" |
-| PATCH | /api/payment-demands/{demand_id}/pay | B | – | 200 PaymentDemand (status "paid", paid_at set) | 403 "This is not your payment" · 404 "Payment demand not found" · 409 "This demand is already paid" |
+| ~~PATCH~~ removed in 10.6 | /api/payment-demands/{demand_id}/pay | B | – | 200 PaymentDemand (status "paid", paid_at set) | 403 "This is not your payment" · 404 "Payment demand not found" · 409 "This demand is already paid" |
 
 Booking logic (must explain to judges):
 BEGIN IMMEDIATE transaction → check hold belongs to this buyer and is not expired →
@@ -425,7 +426,7 @@ on non-2xx throw new Error(body.error).
 | getMilestones() | – | Milestone[] (returns data.milestones) | GET /api/milestones | 3 |
 | uploadMilestoneProof(milestoneId, file) | number, File | Milestone (FormData, field "photo") | POST /api/milestones/{id}/proof | 3 |
 | createPaymentDemand(data) | {booking_id, milestone_id, due_date} | PaymentDemand | POST /api/payment-demands | 3 |
-| payDemand(demandId) | number | PaymentDemand | PATCH /api/payment-demands/{id}/pay | 3 |
+| ~~payDemand(demandId)~~ removed in 10.6 | number | PaymentDemand | PATCH /api/payment-demands/{id}/pay | 3 |
 | askAI(question) | string | AIAnswer | POST /api/ai/ask | 4 |
 | createSiteVisit(data) | visit body | SiteVisit | POST /api/site-visits | 4 NICE |
 | getSiteVisits() | – | SiteVisit[] (returns data.site_visits) | GET /api/site-visits | 4 NICE |
@@ -810,8 +811,8 @@ cancelling is not possible.
 - The refund's reference_no is made by the backend: "REFUND" + date + booking id.
 - POST /api/payment-demands: new 409 "This booking is cancelled".
 - GET /api/bookings/mine: adds "payments": [Payment, ...]; an active booking is shown before a newer cancelled one.
-  summary.paid_amount = all payments (refunds count as minus) + paid demands.
-- AdminSummary.total_collected = payments without govt_charges + paid demands.
+  summary.paid_amount = all payments (refunds count as minus).
+- AdminSummary.total_collected = payments without govt_charges.
 - api.js: cancelBooking(bookingId) → POST /api/bookings/{id}/cancel. createBooking(data) sends the new body.
 
 Seed: every seeded booking has stage "plan_selected" with token, agreement and government payments.
@@ -875,3 +876,63 @@ GET /api/bookings/mine gets "loan_summary" (null without a booking):
 api.js: choosePaymentPlan(bookingId, data) → POST /api/bookings/{id}/payment-plan, returns Booking.
 Banks in the form: SBI · HDFC Bank · ICICI Bank · Axis Bank · Kotak Mahindra Bank · Bank of Baroda · LIC Housing Finance
 (the backend accepts any bank name).
+
+### 10.6 Demand letters and stage payments
+payment_demands gets: `letter_no TEXT` ("AAS/DL/2026/0031"), `buyer_share INTEGER NOT NULL DEFAULT 0`,
+`bank_share INTEGER NOT NULL DEFAULT 0`, and status CHECK ('due','partially_paid','paid').
+"overdue" is still computed on read, and only for "due".
+
+amount = round(property_cost × percent_due / 100). Who pays:
+- plan "self": buyer_share = amount, bank_share = 0.
+- plan "home_loan": buyer_share = min(amount, own_contribution − already committed, never below 0),
+  bank_share = amount − buyer_share. Already committed = token + agreement amount + buyer_share of every
+  demand letter of this booking, paid or still open.
+
+Status: every share above 0 paid → "paid" (paid_at = the last payment); one of two → "partially_paid"; else "due".
+
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| POST | /api/payment-demands | A | {"booking_id": 41, "milestone_id": 3, "due_date": "2027-01-20T00:00:00Z"} | 201 PaymentDemand | as before, plus 409 "Buyer must choose a payment plan first" · 400 "Booking stage is paid through the token and agreement" (milestone seq 1) |
+| POST | /api/payment-demands/{id}/buyer-payment | B (own) | {"reference_no": "HDFC26123000012345"} | 201 Payment (kind "stage", payer "buyer", amount = buyer_share) | 404 "Payment demand not found" · 403 "This is not your payment" · 400 "Nothing to pay from your side for this stage" · 409 "Your share is already paid" · 400 "Enter a valid UTR / reference number (12–22 letters or digits)" |
+| POST | /api/payment-demands/{id}/bank-disbursement | A | {"reference_no": "HDFCDISB20261230"} | 201 Payment (kind "stage", payer "bank", amount = bank_share) | 404 "Payment demand not found" · 400 "This stage has no bank share" · 409 "Bank share already recorded" · 400 UTR text as above |
+
+**Removed:** PATCH /api/payment-demands/{id}/pay and payDemand(). Every payment needs a reference number.
+
+PaymentDemand:
+```json
+{
+  "id": 2, "booking_id": 41, "milestone_id": 3, "milestone_name": "5th slab complete",
+  "letter_no": "AAS/DL/2026/0002", "amount": 752550, "buyer_share": 501700, "bank_share": 250850,
+  "due_date": "2027-01-20T00:00:00Z", "status": "partially_paid", "proof_url": "/uploads/m3_1767093600.png",
+  "verified_by": "Ramesh Mehta", "verified_at": "2026-12-30T08:35:00Z", "created_at": "2026-12-30T09:00:00Z",
+  "buyer_paid_at": "2026-12-30T09:10:00Z", "bank_paid_at": null, "paid_at": null
+}
+```
+Milestone gets "verified_by" (name of the site engineer, null while pending); completed_at is the time.
+
+GET /api/bookings/mine also returns:
+- "project" (Project, null without a booking).
+- "current_step" (1–10) and "next_step" (one short sentence). They are always there, also without a booking.
+- summary.pending_amount = all demand amounts − recorded stage payments. AdminSummary.total_pending the same.
+
+| current_step | Step | When |
+|---|---|---|
+| 1 | Explore | no visit yet, or only visits answered "not interested" |
+| 2 | Book a FREE site visit | never current: booking the visit goes from 1 to 3 |
+| 3 | Visit verified by OTP | a visit is scheduled |
+| 4 | "Satisfied?" Yes | visited, no answer yet |
+| 5 | Book flat with ₹51,000 refundable token | the answer is yes (also after a cancelled booking) |
+| 6 | Allotment letter | stage token_paid |
+| 7 | Agreement for Sale | stage allotted |
+| 8 | Choose payment plan | stage agreement_signed |
+| 9 | Stage payments | stage plan_selected |
+| 10 | Possession letter | stage possession |
+
+api.js: payMyShare(demandId, reference_no) → POST …/buyer-payment, returns Payment ·
+recordBankDisbursement(demandId, reference_no) → POST …/bank-disbursement, returns Payment.
+
+Seed: Arjun's milestone 2 letter AAS/DL/2026/0001 of 755700 is fully paid: 503800 by him, 251900 by the bank.
+Verified stages of every seeded building have fixed dates before 21 Dec 2026.
+
+Pages: the site engineer sees "Verify stage" and "Verified ✅ by <name> · <date, time>", and no payment information.
+"Download for bank" opens a printable demand letter (browser print, "System-generated by Aashray").

@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { Expand } from 'lucide-react';
 import { fileUrl } from '../api/api.js';
-import { formatDate } from '../utils/format.js';
+import { formatDateTime } from '../utils/format.js';
 import PhotoLightbox from './PhotoLightbox.jsx';
 import '../styles/phase3.css';
 
@@ -24,14 +24,14 @@ export default function MilestoneTimeline({ milestones }) {
                 <div className="timeline-text">
                   <span className="timeline-name">{m.seq}. {m.name}</span>
                   <span className="muted small">
-                    {m.percent_due}% of the price · {done ? `Done ${formatDate(m.completed_at)}` : 'Pending'}
+                    {m.percent_due}% of the property cost · {done ? `Verified by ${m.verified_by}, ${formatDateTime(m.completed_at)}` : 'Pending'}
                   </span>
                 </div>
                 {done && src && (
                   <button
                     type="button"
                     className="proof-thumb timeline-photo"
-                    onClick={() => setPhoto({ src, caption: `${m.name} – proof uploaded by the site engineer` })}
+                    onClick={() => setPhoto({ src, caption: `${m.name} – verified by ${m.verified_by}` })}
                     aria-label={`Open proof photo for ${m.name}`}
                   >
                     <img src={src} alt={`Proof: ${m.name}`} loading="lazy" />

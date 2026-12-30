@@ -6,13 +6,12 @@ from pathlib import Path
 from app.config import BOOKING_TOKEN, DB_PATH, SEED_PHOTO_DIR, UPLOAD_DIR
 from app.db import get_conn, now_iso
 from app.default_floor_plans import insert_default_floor_plans
-from app.payments import document_no, record_payment
+from app.payments import document_no, record_payment, split_shares
 from app.pricing import (
     agreement_amount,
     government_charges,
     property_cost,
     round_half_up,
-    total_price,
 )
 from app.security import hash_password
 from app.standard_milestones import STANDARD_MILESTONES
@@ -30,6 +29,8 @@ USERS = [  # ids 1..5 in this order
     ("Offline Buyer", "offline@aashray.in", "buyer"),
 ]
 
+# When the engineer verified stage 1, 2, 3, 4 (always before the demand letter)
+VERIFIED_AT = ("2026-10-15T09:00:00Z", "2026-11-30T09:00:00Z", "2026-12-10T09:00:00Z", "2026-12-20T09:00:00Z")
 DONE_MILESTONES = 2  # building 1: the first two already have a proof photo
 
 UNIT_TYPES = [
@@ -265,7 +266,7 @@ def seed_photos() -> list[Path]:
 def seed_milestones(conn, project_id: int, done_count: int, photos: list[Path]):
     for seq, (name, percent) in enumerate(STANDARD_MILESTONES, start=1):
         done = seq <= done_count
-        proof = (proof_photo(seq, name, photos), ENGINEER, now_iso()) if done else (None, None, None)
+        proof = (proof_photo(seq, name, photos), ENGINEER, VERIFIED_AT[seq - 1]) if done else (None, None, None)
         conn.execute(
             "INSERT INTO milestones (project_id, seq, name, percent_due, status, proof_url, "
             "completed_by, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -274,16 +275,24 @@ def seed_milestones(conn, project_id: int, done_count: int, photos: list[Path]):
 
 
 def seed_arjun_payment(conn):
+    """The foundation stage, fully paid: his own share first, the bank's share after it."""
     booking = conn.execute("SELECT * FROM bookings WHERE buyer_id = ?", (ARJUN,)).fetchone()
     unit = conn.execute("SELECT * FROM units WHERE id = ?", (booking["unit_id"],)).fetchone()
     milestone = conn.execute("SELECT * FROM milestones WHERE project_id = 1 AND seq = 2").fetchone()
-    amount = round_half_up(total_price(unit) * milestone["percent_due"] / 100)
-    conn.execute(
-        "INSERT INTO payment_demands (booking_id, milestone_id, amount, due_date, status, "
-        "created_at, paid_at) VALUES (?, ?, ?, '2026-12-15T00:00:00Z', 'paid', "
-        "'2026-12-01T10:00:00Z', '2026-12-10T10:00:00Z')",
-        (booking["id"], milestone["id"], amount),
-    )
+    amount = round_half_up(property_cost(unit) * milestone["percent_due"] / 100)
+    buyer_share, bank_share = split_shares(conn, booking, unit, amount)
+    demand_id = conn.execute(
+        "INSERT INTO payment_demands (booking_id, milestone_id, letter_no, amount, buyer_share, "
+        "bank_share, due_date, status, created_at, paid_at) VALUES (?, ?, 'AAS/DL/2026/0001', ?, ?, ?, "
+        "'2026-12-15T00:00:00Z', 'paid', '2026-12-01T10:00:00Z', '2026-12-12T10:00:00Z')",
+        (booking["id"], milestone["id"], amount, buyer_share, bank_share),
+    ).lastrowid
+    for payer, share, reference_no, day in (
+        ("buyer", buyer_share, "UTR20261210000003", 10),
+        ("bank", bank_share, "HDFCDISB20261212", 12),
+    ):
+        record_payment(conn, booking["id"], "stage", payer, share, reference_no,
+                       demand_id=demand_id, paid_at=f"2026-12-{day}T10:00:00Z")
 
 
 def seed_arjun_visit(conn):

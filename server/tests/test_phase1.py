@@ -120,9 +120,9 @@ def test_seed_milestones_photos_and_payment(client, db):
         assert client.get(m["proof_url"]).status_code == 200
 
     demand = db.execute("SELECT * FROM payment_demands").fetchone()
-    total = client.get("/api/units/14").json()["unit"]  # A-302, Arjun's flat
-    assert total["unit_no"] == "A-302"
-    assert demand["amount"] == int(total["total_price"] * 15 / 100 + 0.5)
+    # A-302, Arjun's flat: 15% of the property cost (5038000), without government charges
+    assert client.get("/api/units/14").json()["unit"]["unit_no"] == "A-302"
+    assert demand["amount"] == 755700
     assert demand["status"] == "paid"
 
 

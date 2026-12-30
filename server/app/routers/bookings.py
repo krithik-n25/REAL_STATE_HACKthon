@@ -9,6 +9,7 @@ from app.config import BOOKING_TOKEN
 from app.db import get_db, now_iso, transaction
 from app.eligibility import booking_eligibility, ensure_can_book
 from app.errors import api_error
+from app.journey import journey
 from app.payments import (
     cancel_until,
     clean_reference,
@@ -26,6 +27,7 @@ from app.pricing import (
     total_price,
 )
 from app.routers.payment_demands import load_demands
+from app.routers.projects import load_project
 from app.routers.units import free_unit, unit_to_json
 from app.security import require_role
 from app.serializers import booking_to_json
@@ -320,24 +322,27 @@ def my_booking(
         (user["id"],),
     ).fetchone()
     if booking is None:
-        return {"booking": None, "unit": None, "demands": [], "payments": [],
-                "agreement_dues": None, "loan_summary": None, "summary": None}
+        return {"booking": None, "unit": None, "project": None, "demands": [], "payments": [],
+                "agreement_dues": None, "loan_summary": None, "summary": None,
+                **journey(conn, user["id"], None, [])}
     unit = conn.execute("SELECT * FROM units WHERE id = ?", (booking["unit_id"],)).fetchone()
     demands = load_demands(conn, booking["id"])
     payments = load_payments(conn, booking["id"])
-    paid = sum(d["amount"] for d in demands if d["status"] == "paid")
+    stages_paid = sum(p["amount"] for p in payments if p["kind"] == "stage")
     return {
         "booking": booking_to_json(booking),
         "unit": unit_to_json(unit),
+        "project": load_project(conn, unit["project_id"]),
         "demands": demands,
         "payments": payments,
         "agreement_dues": agreement_dues(unit),
         "loan_summary": loan_summary(booking, unit, payments),
         "summary": {
             "total_price": total_price(unit),
-            "paid_amount": sum(p["amount"] for p in payments) + paid,
-            "pending_amount": sum(d["amount"] for d in demands) - paid,  # due + overdue
+            "paid_amount": sum(p["amount"] for p in payments),
+            "pending_amount": sum(d["amount"] for d in demands) - stages_paid,
         },
+        **journey(conn, user["id"], booking, demands),
     }
 
 

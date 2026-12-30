@@ -13,7 +13,7 @@ export function checkPhoto(file) {
   return '';
 }
 
-// Choose or drag a JPG/PNG, preview it, then "Mark done with proof".
+// Choose or drag a JPG/PNG, preview it, then "Verify stage".
 // onUpload(file) must return a promise; its error text is shown exactly.
 export default function ProofUploader({ onUpload }) {
   const inputRef = useRef(null);
@@ -94,7 +94,7 @@ export default function ProofUploader({ onUpload }) {
       {error && <p className="field-error" role="alert">{error}</p>}
 
       <button type="button" className="btn btn-primary btn-block" onClick={submit} disabled={busy}>
-        {busy ? <span className="spinner spinner--sm" /> : <CheckCircle2 size={17} />} Mark done with proof
+        {busy ? <span className="spinner spinner--sm" /> : <CheckCircle2 size={17} />} Verify stage
       </button>
     </div>
   );

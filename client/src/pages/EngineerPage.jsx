@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { ArrowLeft, CheckCircle2, Camera, Expand, HardHat } from 'lucide-react';
+import { ArrowLeft, Camera, Expand, HardHat } from 'lucide-react';
 import { fileUrl, getMilestones, getProjects, uploadMilestoneProof } from '../api/api.js';
-import { formatDate } from '../utils/format.js';
+import { formatDateTime } from '../utils/format.js';
 import { useLoad } from '../utils/useLoad.js';
 import BuildingExplorer from '../components/BuildingExplorer.jsx';
 import LoadState from '../components/LoadState.jsx';
@@ -13,7 +13,7 @@ import ProofUploader from '../components/ProofUploader.jsx';
 import PhotoLightbox from '../components/PhotoLightbox.jsx';
 import '../styles/phase3.css';
 
-// Site engineer: upload a photo when a milestone is done. No bookings or money on this page.
+// Site engineer: verify a finished stage with a photo. No bookings or money on this page.
 export default function EngineerPage() {
   const [projectId, setProjectId] = useState(null);   // null = still choosing on the map
   const buildings = useLoad(getProjects);
@@ -39,7 +39,7 @@ export default function EngineerPage() {
   async function upload(m, file) {
     const updated = await uploadMilestoneProof(m.id, file);   // errors are shown by ProofUploader
     setMilestones((list) => list.map((x) => (x.id === updated.id ? updated : x)));
-    toast.success('Proof uploaded – milestone done');
+    toast.success('Stage verified');
   }
 
   const done = milestones.filter((m) => m.status === 'done').length;
@@ -52,7 +52,7 @@ export default function EngineerPage() {
           Engineer <em>Desk</em>
         </motion.h1>
         <p className="section-lead">
-          When a stage is finished on site, upload one clear photo. That photo is what unlocks the buyer's next payment – no photo, no demand.
+          When a stage is finished on site, upload one clear photo to verify it. Buyers see your photo with your name and the time.
         </p>
       </div>
 
@@ -71,7 +71,7 @@ export default function EngineerPage() {
           {!loading && !error && milestones.length > 0 && (
             <div className="eng-progress">
               <p className="eyebrow">Progress</p>
-              <p><strong style={{ fontFamily: 'var(--font-heading)', fontSize: '1.6rem' }}>{done}</strong> <span className="muted">of {milestones.length} milestones done</span></p>
+              <p><strong style={{ fontFamily: 'var(--font-heading)', fontSize: '1.6rem' }}>{done}</strong> <span className="muted">of {milestones.length} stages verified</span></p>
               <div className="progress"><div className="progress-fill" style={{ width: `${pct}%` }} /></div>
             </div>
           )}
@@ -79,14 +79,14 @@ export default function EngineerPage() {
         </aside>
 
         <div>
-          {loading && <div className="center-state"><div className="spinner" /><p className="muted">Loading milestones…</p></div>}
+          {loading && <div className="center-state"><div className="spinner" /><p className="muted">Loading stages…</p></div>}
           {!loading && error && (
             <div className="error-box">
               <p>{error}</p>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
             </div>
           )}
-          {!loading && !error && milestones.length === 0 && <div className="card"><p className="muted">No milestones for this building yet.</p></div>}
+          {!loading && !error && milestones.length === 0 && <div className="card"><p className="muted">No stages for this building yet.</p></div>}
 
           {!loading && !error && milestones.length > 0 && (
             <div className="ms-list">
@@ -108,19 +108,18 @@ export default function EngineerPage() {
                           <h3 className="ms-title">{m.name}</h3>
                           <div className="ms-sub">
                             <span className={`chip chip--${m.status}`}>
-                              <span className={`dot dot--${m.status}`} /> {isDone ? 'Done' : 'Pending'}
+                              <span className={`dot dot--${m.status}`} /> {isDone ? 'Verified' : 'Pending'}
                             </span>
-                            <span className="chip">{m.percent_due}% stage</span>
                           </div>
                         </div>
                       </div>
                       {isDone && (
-                        <p className="ms-done-at"><CheckCircle2 size={15} /> Completed {formatDate(m.completed_at)}</p>
+                        <p className="ms-done-at">Verified ✅ by {m.verified_by} · {formatDateTime(m.completed_at)}</p>
                       )}
                       {!isDone && (
                         <p className="muted small" style={{ marginTop: '0.7rem' }}>
                           <Camera size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
-                          Upload a photo of the finished work to mark this milestone done.
+                          Upload a photo of the finished work to verify this stage.
                         </p>
                       )}
                     </div>
@@ -131,7 +130,7 @@ export default function EngineerPage() {
                           <img src={src} alt={`Proof: ${m.name}`} loading="lazy" />
                           <span className="proof-thumb-zoom glass-pill"><Expand size={12} /> View</span>
                         </button>
-                      ) : <div className="proof-empty">Done</div>
+                      ) : <div className="proof-empty">Verified</div>
                     ) : (
                       <ProofUploader onUpload={(file) => upload(m, file)} />
                     )}

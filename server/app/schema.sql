@@ -136,9 +136,12 @@ CREATE TABLE payment_demands (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   booking_id   INTEGER NOT NULL REFERENCES bookings(id),
   milestone_id INTEGER NOT NULL REFERENCES milestones(id),
+  letter_no    TEXT,                             -- "AAS/DL/2026/0031"
   amount       INTEGER NOT NULL CHECK (amount > 0),
+  buyer_share  INTEGER NOT NULL DEFAULT 0,       -- buyer_share + bank_share = amount
+  bank_share   INTEGER NOT NULL DEFAULT 0,
   due_date     TEXT NOT NULL,
-  status       TEXT NOT NULL DEFAULT 'due' CHECK (status IN ('due','paid')),
+  status       TEXT NOT NULL DEFAULT 'due' CHECK (status IN ('due','partially_paid','paid')),
   created_at   TEXT NOT NULL,
   paid_at      TEXT,
   UNIQUE (booking_id, milestone_id)

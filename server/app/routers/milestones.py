@@ -12,11 +12,15 @@ from app.serializers import milestone_to_json
 
 router = APIRouter()
 
+MILESTONE_SQL = (
+    "SELECT m.*, e.name AS verified_by FROM milestones m LEFT JOIN users e ON e.id = m.completed_by "
+)
+
 
 @router.get("")
 def list_milestones(project_id: int = 1, conn: sqlite3.Connection = Depends(get_db)):
     rows = conn.execute(
-        "SELECT * FROM milestones WHERE project_id = ? ORDER BY seq", (project_id,)
+        MILESTONE_SQL + "WHERE m.project_id = ? ORDER BY m.seq", (project_id,)
     ).fetchall()
     return {"milestones": [milestone_to_json(r) for r in rows]}
 
@@ -42,5 +46,5 @@ def upload_proof(
             "completed_at = ? WHERE id = ?",
             (f"/uploads/{path.name}", user["id"], now_iso(), milestone_id),
         )
-        row = conn.execute("SELECT * FROM milestones WHERE id = ?", (milestone_id,)).fetchone()
+        row = conn.execute(MILESTONE_SQL + "WHERE m.id = ?", (milestone_id,)).fetchone()
     return milestone_to_json(row)

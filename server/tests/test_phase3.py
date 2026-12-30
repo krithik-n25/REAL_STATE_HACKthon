@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.config import UPLOAD_DIR
 from app.db import parse_iso
 from tests.conftest import add_visit
 from tests.test_phase2 import NEW_ID, PROJECT, assert_error, login
@@ -51,14 +50,6 @@ def admin(client):
     return login(client, "admin@aashray.in")
 
 
-@pytest.fixture(autouse=True)
-def remove_uploaded_photos():
-    before = set(UPLOAD_DIR.glob("m*_*"))
-    yield
-    for photo in set(UPLOAD_DIR.glob("m*_*")) - before:
-        photo.unlink()
-
-
 def hold(client, who, unit_id=A201):
     return client.post(f"/api/units/{unit_id}/hold", headers=who)
 
@@ -89,6 +80,14 @@ def riya_booking(client, riya):
     return r.json()
 
 
+@pytest.fixture
+def ready_booking(riya_booking, db):
+    """The paperwork is done and the buyer pays with their own money: ready for stage payments."""
+    db.execute("UPDATE bookings SET stage = 'plan_selected', payment_plan = 'self' WHERE id = ?",
+               (riya_booking["id"],))
+    return riya_booking
+
+
 # ---------- Roles ----------
 def test_roles_on_every_route(client, riya, engineer, admin):
     routes = [
@@ -100,7 +99,8 @@ def test_roles_on_every_route(client, riya, engineer, admin):
         ("POST", "/api/milestones/3/proof", "site_engineer"),
         ("POST", "/api/payment-demands", "admin"),
         ("GET", "/api/payment-demands", "admin"),
-        ("PATCH", "/api/payment-demands/1/pay", "buyer"),
+        ("POST", "/api/payment-demands/1/buyer-payment", "buyer"),
+        ("POST", "/api/payment-demands/1/bank-disbursement", "admin"),
     ]
     people = {"buyer": riya, "site_engineer": engineer, "admin": admin}
     for method, url, allowed in routes:
@@ -226,8 +226,9 @@ def test_simultaneous_confirms_make_one_booking(client, riya, db):
 def test_my_booking(client, riya, arjun):
     r = client.get("/api/bookings/mine", headers=riya)
     assert (r.status_code, r.json()) == (
-        200, {"booking": None, "unit": None, "demands": [], "payments": [],
-              "agreement_dues": None, "loan_summary": None, "summary": None})
+        200, {"booking": None, "unit": None, "project": None, "demands": [], "payments": [],
+              "agreement_dues": None, "loan_summary": None, "summary": None,
+              "current_step": 5, "next_step": "Book your flat with the refundable token"})
 
     mine = client.get("/api/bookings/mine", headers=arjun).json()
     assert mine["booking"]["unit_no"] == mine["unit"]["unit_no"] == "A-302"
@@ -256,6 +257,7 @@ def test_milestone_list(client):
     assert items[2] == {
         "id": 3, "project_id": 1, "seq": 3, "name": "5th slab complete",
         "percent_due": 15, "status": "pending", "proof_url": None, "completed_at": None,
+        "verified_by": None,
     }
     assert client.get("/api/milestones?project_id=99").json() == {"milestones": []}
 
@@ -296,42 +298,38 @@ def test_new_project_gets_the_standard_milestones(client, admin):
 
 
 # ---------- Payment demands ----------
-def test_no_demand_without_photo_proof(client, admin, riya_booking, db):
+def test_no_demand_without_photo_proof(client, admin, ready_booking, db):
     assert_error(demand(client, admin, NEW_BOOKING, 4), 400, NO_PROOF)
     # "done" without a photo is not enough either.
     db.execute("UPDATE milestones SET status = 'done' WHERE id = 4")
     assert_error(demand(client, admin, NEW_BOOKING, 4), 400, NO_PROOF)
 
 
-def test_demand_and_payment(client, riya, arjun, engineer, admin, riya_booking):
-    proof = upload(client, engineer).json()["proof_url"]
+def test_demand_and_payment(client, riya, engineer, admin, ready_booking):
+    proof = upload(client, engineer).json()
     r = demand(client, admin, NEW_BOOKING)
     assert r.status_code == 201
     d = r.json()
     assert d == {
         "id": 2, "booking_id": NEW_BOOKING, "milestone_id": 3, "milestone_name": "5th slab complete",
-        "amount": 803942, "due_date": DUE, "status": "due", "proof_url": proof,
-        "created_at": d["created_at"], "paid_at": None,
+        "letter_no": d["letter_no"], "amount": 752550, "buyer_share": 752550, "bank_share": 0,
+        "due_date": DUE, "status": "due", "proof_url": proof["proof_url"],
+        "verified_by": "Ramesh Mehta", "verified_at": proof["completed_at"],
+        "created_at": d["created_at"], "buyer_paid_at": None, "bank_paid_at": None, "paid_at": None,
     }
     assert_error(demand(client, admin, NEW_BOOKING), 409,
                  "A demand for this milestone already exists for this booking")
     mine = client.get("/api/bookings/mine", headers=riya).json()
     assert mine["demands"] == [d]
     assert mine["summary"] == {
-        "total_price": 5359610, "paid_amount": 51000, "pending_amount": 803942}
+        "total_price": 5359610, "paid_amount": 51000, "pending_amount": 752550}
 
-    def pay(who, demand_id=2):
-        return client.patch(f"/api/payment-demands/{demand_id}/pay", headers=who)
-
-    assert_error(pay(arjun), 403, "This is not your payment")
-    assert_error(pay(riya, 999), 404, "Payment demand not found")
-    r = pay(riya)
-    assert r.status_code == 200
-    assert r.json() == {**d, "status": "paid", "paid_at": r.json()["paid_at"]}
-    assert r.json()["paid_at"].endswith("Z")
-    assert_error(pay(riya), 409, "This demand is already paid")
-    assert client.get("/api/bookings/mine", headers=riya).json()["summary"] == {
-        "total_price": 5359610, "paid_amount": 854942, "pending_amount": 0}
+    r = client.post("/api/payment-demands/2/buyer-payment", json={"reference_no": UTR}, headers=riya)
+    assert r.status_code == 201
+    paid_at = r.json()["paid_at"]
+    mine = client.get("/api/bookings/mine", headers=riya).json()
+    assert mine["demands"] == [{**d, "status": "paid", "buyer_paid_at": paid_at, "paid_at": paid_at}]
+    assert mine["summary"] == {"total_price": 5359610, "paid_amount": 803550, "pending_amount": 0}
 
 
 def test_demand_errors(client, admin, riya_booking):
@@ -345,22 +343,25 @@ def test_demand_errors(client, admin, riya_booking):
     assert_error(demand(client, admin, NEW_BOOKING, 7), 400, "This milestone belongs to another project")
 
 
-def test_browser_date_is_stored_in_contract_format(client, admin, riya_booking):
-    r = demand(client, admin, NEW_BOOKING, 1, due_date="2099-01-20T00:00:00.000Z")
+def test_browser_date_is_stored_in_contract_format(client, admin, ready_booking):
+    r = demand(client, admin, NEW_BOOKING, 2, due_date="2099-01-20T00:00:00.000Z")
     assert r.json()["due_date"] == DUE
 
 
-def test_overdue_and_demand_list(client, riya, admin, riya_booking):
-    demand(client, admin, NEW_BOOKING, 2)
-    demand(client, admin, NEW_BOOKING, 1, due_date="2020-01-01T00:00:00Z")
+def test_overdue_and_demand_list(client, riya, engineer, admin, ready_booking):
+    upload(client, engineer, 3)
+    demand(client, admin, NEW_BOOKING, 3)
+    demand(client, admin, NEW_BOOKING, 2, due_date="2020-01-01T00:00:00Z")
     r = client.get(f"/api/payment-demands?booking_id={NEW_BOOKING}", headers=admin)
     assert r.status_code == 200
     items = r.json()["payment_demands"]
-    assert [(d["milestone_id"], d["status"]) for d in items] == [(1, "overdue"), (2, "due")]
+    assert [(d["milestone_id"], d["status"]) for d in items] == [(2, "overdue"), (3, "due")]
     summary = client.get("/api/bookings/mine", headers=riya).json()["summary"]
     assert summary["pending_amount"] == sum(d["amount"] for d in items)
-    paid = client.patch(f"/api/payment-demands/{items[0]['id']}/pay", headers=riya)
-    assert paid.json()["status"] == "paid"
+    client.post(f"/api/payment-demands/{items[0]['id']}/buyer-payment",
+                json={"reference_no": UTR}, headers=riya)
+    items = client.get(f"/api/payment-demands?booking_id={NEW_BOOKING}", headers=admin).json()
+    assert items["payment_demands"][0]["status"] == "paid"
 
     assert_error(client.get("/api/payment-demands", headers=admin), 400, "booking_id is required")
     assert_error(client.get("/api/payment-demands?booking_id=999", headers=admin), 404,

@@ -7,7 +7,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent  # server/
 load_dotenv(BASE_DIR / ".env")
 
 DB_PATH = Path(os.getenv("AASHRAY_DB") or BASE_DIR / "aashray.db")
-UPLOAD_DIR = BASE_DIR / "uploads"
+UPLOAD_DIR = Path(os.getenv("AASHRAY_UPLOADS") or BASE_DIR / "uploads")
 SEED_PHOTO_DIR = BASE_DIR / "seed_photos"
 
 JWT_SECRET = os.getenv("JWT_SECRET", "change-me-aashray")

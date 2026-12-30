@@ -227,6 +227,7 @@ function addStandardMilestones(projectId) {
     milestones.push({ id: id++, project_id: projectId, ...t, status: 'pending', proof_url: null, completed_by: null, completed_at: null });
   }
 }
+const verifierName = (m) => users.find((u) => u.id === m.completed_by)?.name ?? null;
 function milestoneJson(m) {
   return {
     id: m.id,
@@ -237,6 +238,7 @@ function milestoneJson(m) {
     status: m.status,
     proof_url: m.proof_url,
     completed_at: m.completed_at,
+    verified_by: verifierName(m),
   };
 }
 
@@ -312,17 +314,21 @@ function seedPaperwork(id, u, homeLoan) {
     });
   }
   const arjun = bookings.find((b) => b.buyer_id === 2);
-  const unit = findUnit(arjun.unit_id);
   demands.push({
     id: 1,
     booking_id: arjun.id,
     milestone_id: 2,
-    amount: roundHalfUp((priceBreakdown(unit).total_price * 15) / 100),
+    letter_no: 'AAS/DL/2026/0001',
+    amount: 755700,        // 15% of 5038000: the rest of his own share, then the bank
+    buyer_share: 503800,
+    bank_share: 251900,
     due_date: '2026-11-20T00:00:00Z',
     status: 'paid',
     created_at: '2026-10-21T10:00:00Z',
-    paid_at: '2026-11-05T12:00:00Z',
+    paid_at: '2026-11-08T12:00:00Z',
   });
+  recordPayment(arjun.id, 'stage', 'buyer', 503800, 'UTR20261105000003', '2026-11-05T12:00:00Z', 1);
+  recordPayment(arjun.id, 'stage', 'bank', 251900, 'HDFCDISB20261108', '2026-11-08T12:00:00Z', 1);
 })();
 
 function bookingJson(b) {
@@ -358,11 +364,18 @@ function demandJson(d) {
     booking_id: d.booking_id,
     milestone_id: d.milestone_id,
     milestone_name: m.name,
+    letter_no: d.letter_no,
     amount: d.amount,
+    buyer_share: d.buyer_share,
+    bank_share: d.bank_share,
     due_date: d.due_date,
     status: demandStatus(d),
     proof_url: m.proof_url,
+    verified_by: verifierName(m),
+    verified_at: m.completed_at,
     created_at: d.created_at,
+    buyer_paid_at: sharePayment(d, 'buyer')?.paid_at ?? null,
+    bank_paid_at: sharePayment(d, 'bank')?.paid_at ?? null,
     paid_at: d.paid_at,
   };
 }
@@ -736,29 +749,51 @@ export function choosePaymentPlan(token, bookingId, data = {}) {
   return bookingJson(b);
 }
 
+// The 10 steps and the buyer's next one – same texts as server/app/journey.py.
+function journey(buyerId, b, ds) {
+  const at = (current_step, next_step) => ({ current_step, next_step });
+  if (!b || b.status === 'cancelled') {
+    const visits = siteVisits.filter((v) => v.buyer_id === buyerId);
+    if (visits.some((v) => v.decision === 'interested')) return at(5, 'Book your flat with the refundable token');
+    if (visits.some((v) => v.status === 'checked_in' && v.decision === 'pending')) return at(4, 'Tell us if you liked the visit');
+    if (visits.some((v) => v.status === 'scheduled')) return at(3, 'Come for your visit and share the OTP with our team');
+    return at(1, visits.length ? 'Explore another flat and book a free site visit' : 'Explore our buildings and book a free site visit');
+  }
+  if (b.stage === 'token_paid') return at(6, 'Wait for your allotment letter. Nothing to pay now');
+  if (b.stage === 'allotted') return at(7, agreementPaid(b) ? 'Aashray will register your Agreement for Sale' : 'Pay the agreement amount and the government charges');
+  if (b.stage === 'agreement_signed') return at(8, 'Choose how you will pay: home loan or your own money');
+  if (b.stage === 'possession') return at(10, 'Your home is ready. Welcome home!');
+  const mine = ds.find((d) => d.buyer_share && !d.buyer_paid_at);
+  if (mine) return at(9, `Pay your share for ${mine.milestone_name}`);
+  const bank = ds.find((d) => d.bank_share && !d.bank_paid_at);
+  if (bank) return at(9, `Your bank pays its share for ${bank.milestone_name}. Give them the demand letter`);
+  return at(9, 'Nothing to pay now. The next demand letter comes after a stage is verified with a photo');
+}
+
 export function getMyBooking(token) {
   const user = requireRole(token, ['buyer']);
   const mine = bookings.filter((b) => b.buyer_id === user.id);
-  if (mine.length === 0) return { booking: null, unit: null, demands: [], payments: [], agreement_dues: null, loan_summary: null, summary: null };
+  if (mine.length === 0) return { booking: null, unit: null, project: null, demands: [], payments: [], agreement_dues: null, loan_summary: null, summary: null, ...journey(user.id, null, []) };
   const active = mine.filter((x) => x.status === 'confirmed');   // an active booking comes before a cancelled one
   const b = (active.length ? active : mine).reduce((a, c) => (c.booked_at > a.booked_at || (c.booked_at === a.booked_at && c.id > a.id) ? c : a));
   const u = findUnit(b.unit_id);
   const ds = demandsOf(b.id);
   const ps = payments.filter((p) => p.booking_id === b.id);
-  const paidDemands = ds.filter((d) => d.status === 'paid').reduce((s, d) => s + d.amount, 0);
-  const pending = ds.filter((d) => d.status === 'due' || d.status === 'overdue').reduce((s, d) => s + d.amount, 0);
+  const stagesPaid = ps.filter((p) => p.kind === 'stage').reduce((s, p) => s + p.amount, 0);
   return {
     booking: bookingJson(b),
     unit: unitJson(u),
+    project: getProject(u.project_id),
     demands: ds,
     payments: clone(ps),
     agreement_dues: agreementDues(u),
     loan_summary: loanSummary(b, u, ps),
     summary: {
       total_price: priceBreakdown(u).total_price,
-      paid_amount: ps.reduce((s, p) => s + p.amount, 0) + paidDemands,
-      pending_amount: pending,
+      paid_amount: ps.reduce((s, p) => s + p.amount, 0),
+      pending_amount: ds.reduce((s, d) => s + d.amount, 0) - stagesPaid,
     },
+    ...journey(user.id, b, ds),
   };
 }
 
@@ -812,46 +847,71 @@ export function uploadMilestoneProof(milestoneId, file) {
   return milestoneJson(m);
 }
 
+// Own share first (CONTRACT 10.6): token + agreement + every buyer share already asked for.
+function splitShares(b, amount) {
+  if (b.payment_plan === 'self') return { buyer_share: amount, bank_share: 0 };
+  const own = propertyCost(findUnit(b.unit_id)) - b.loan_amount;
+  const paid = payments.filter((p) => p.booking_id === b.id && ['token', 'agreement'].includes(p.kind)).reduce((s, p) => s + p.amount, 0);
+  const asked = demands.filter((d) => d.booking_id === b.id).reduce((s, d) => s + d.buyer_share, 0);
+  const buyer_share = Math.min(amount, Math.max(0, own - paid - asked));
+  return { buyer_share, bank_share: amount - buyer_share };
+}
+
 export function createPaymentDemand(data = {}) {
   if (!data.due_date) fail('due_date is required');
   if (!DATE_RE.test(String(data.due_date)) || Number.isNaN(new Date(data.due_date).getTime())) {
     fail('due_date must be a date like 2027-01-20T00:00:00Z');
   }
-  const b = bookings.find((x) => x.id === Number(data.booking_id));
-  if (!b) fail('Booking not found');
-  if (b.status === 'cancelled') fail('This booking is cancelled');
+  const b = activeBooking(data.booking_id);
   const m = milestones.find((x) => x.id === Number(data.milestone_id));
   if (!m) fail('Milestone not found');
   if (m.project_id !== findUnit(b.unit_id).project_id) fail('This milestone belongs to another project');
+  if (b.stage !== 'plan_selected') fail('Buyer must choose a payment plan first');
+  if (m.seq === 1) fail('Booking stage is paid through the token and agreement');
   if (m.status !== 'done' || !m.proof_url) fail('Cannot raise a demand: this milestone has no photo proof yet');
   if (demands.some((d) => d.booking_id === b.id && d.milestone_id === m.id)) {
     fail('A demand for this milestone already exists for this booking');
   }
-  const total = priceBreakdown(findUnit(b.unit_id)).total_price;
+  const id = Math.max(0, ...demands.map((x) => x.id)) + 1;
+  const created_at = nowIso();
+  const amount = roundHalfUp((propertyCost(findUnit(b.unit_id)) * m.percent_due) / 100);
   const d = {
-    id: Math.max(0, ...demands.map((x) => x.id)) + 1,
-    booking_id: b.id,
-    milestone_id: m.id,
-    amount: roundHalfUp((total * m.percent_due) / 100),
-    due_date: data.due_date,
-    status: 'due',
-    created_at: nowIso(),
-    paid_at: null,
+    id, booking_id: b.id, milestone_id: m.id, letter_no: documentNo('DL', id, created_at), amount,
+    ...splitShares(b, amount), due_date: data.due_date, status: 'due', created_at, paid_at: null,
   };
   demands.push(d);
   return demandJson(d);
 }
 
-export function payDemand(token, demandId) {
-  const user = requireRole(token, ['buyer']);
+function findDemand(demandId) {
   const d = demands.find((x) => x.id === Number(demandId));
   if (!d) fail('Payment demand not found');
-  const b = bookings.find((x) => x.id === d.booking_id);
-  if (!b || b.buyer_id !== user.id) fail('This is not your payment');
-  if (d.status === 'paid') fail('This demand is already paid');
-  d.status = 'paid';
-  d.paid_at = nowIso();
-  return demandJson(d);
+  return d;
+}
+const sharePayment = (d, payer) => payments.find((p) => p.demand_id === d.id && p.payer === payer);
+
+function recordShare(d, payer, reference) {
+  const p = recordPayment(d.booking_id, 'stage', payer, d[`${payer}_share`], cleanReference(reference), nowIso(), d.id);
+  const complete = ['buyer', 'bank'].every((x) => d[`${x}_share`] === 0 || sharePayment(d, x));
+  Object.assign(d, { status: complete ? 'paid' : 'partially_paid', paid_at: complete ? p.paid_at : null });
+  return p;
+}
+
+export function payMyShare(token, demandId, reference) {
+  const user = requireRole(token, ['buyer']);
+  const d = findDemand(demandId);
+  if (bookings.find((x) => x.id === d.booking_id).buyer_id !== user.id) fail('This is not your payment');
+  if (d.buyer_share === 0) fail('Nothing to pay from your side for this stage');
+  if (sharePayment(d, 'buyer')) fail('Your share is already paid');
+  return recordShare(d, 'buyer', reference);
+}
+
+export function recordBankDisbursement(token, demandId, reference) {
+  requireRole(token, ['admin']);
+  const d = findDemand(demandId);
+  if (d.bank_share === 0) fail('This stage has no bank share');
+  if (sharePayment(d, 'bank')) fail('Bank share already recorded');
+  return recordShare(d, 'bank', reference);
 }
 
 // ======================= Phase 4 =======================
@@ -1013,16 +1073,16 @@ export function getAdminSummary(projectId = 1) {
   const unitIds = new Set(pUnits.map((u) => u.id));
   const confirmed = bookings.filter((b) => b.status === 'confirmed' && unitIds.has(b.unit_id));
   const confirmedIds = new Set(confirmed.map((b) => b.id));
-  const ds = demands.filter((d) => confirmedIds.has(d.booking_id)).map(demandJson);
+  const received = payments.filter((p) => confirmedIds.has(p.booking_id));
+  const sum = (list) => list.reduce((s, x) => s + x.amount, 0);
   return {
     total_units: pUnits.length,
     available_units: pUnits.filter((u) => shownStatus(u, builtFloors) === 'available').length,
     under_construction_units: pUnits.filter((u) => shownStatus(u, builtFloors) === 'under_construction').length,
     on_hold_units: pUnits.filter((u) => u.status === 'on_hold').length,
     booked_units: pUnits.filter((u) => u.status === 'booked').length,
-    total_collected: payments.filter((p) => confirmedIds.has(p.booking_id) && p.kind !== 'govt_charges').reduce((s, p) => s + p.amount, 0)
-      + ds.filter((d) => d.status === 'paid').reduce((s, d) => s + d.amount, 0),
-    total_pending: ds.filter((d) => d.status !== 'paid').reduce((s, d) => s + d.amount, 0),
+    total_collected: sum(received.filter((p) => p.kind !== 'govt_charges')),
+    total_pending: sum(demands.filter((d) => confirmedIds.has(d.booking_id))) - sum(received.filter((p) => p.kind === 'stage')),
     pending_proofs: milestones.filter((m) => m.project_id === pid && m.status === 'pending').length,
   };
 }

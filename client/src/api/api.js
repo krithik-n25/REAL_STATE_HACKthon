@@ -77,7 +77,8 @@ export function uploadMilestoneProof(milestoneId, file) {
   return request('POST', `/api/milestones/${milestoneId}/proof`, photoForm(file), true);
 }
 export const createPaymentDemand = (data) => USE_MOCK ? mockCall(() => mock.createPaymentDemand(data)) : request('POST', '/api/payment-demands', data);
-export const payDemand = (demandId) => USE_MOCK ? mockCall(() => mock.payDemand(getToken(), demandId)) : request('PATCH', `/api/payment-demands/${demandId}/pay`);
+export const payMyShare = (demandId, reference_no) => USE_MOCK ? mockCall(() => mock.payMyShare(getToken(), demandId, reference_no)) : request('POST', `/api/payment-demands/${demandId}/buyer-payment`, { reference_no });
+export const recordBankDisbursement = (demandId, reference_no) => USE_MOCK ? mockCall(() => mock.recordBankDisbursement(getToken(), demandId, reference_no)) : request('POST', `/api/payment-demands/${demandId}/bank-disbursement`, { reference_no });
 
 // ---------- Phase 4 ----------
 export const askAI = (question, projectId = 1) => USE_MOCK ? mockCall(() => mock.askAI(question, projectId)) : request('POST', '/api/ai/ask', { question, project_id: projectId });

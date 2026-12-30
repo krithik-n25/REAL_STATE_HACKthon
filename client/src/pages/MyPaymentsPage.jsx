@@ -3,11 +3,12 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { ArrowUpRight, Building2, CalendarDays, Wallet, KeyRound, ShieldCheck, Home } from 'lucide-react';
-import { decideVisit, getMilestones, getMyBooking, getProject, getSiteVisits, payDemand } from '../api/api.js';
+import { decideVisit, getMilestones, getMyBooking, getSiteVisits, payMyShare } from '../api/api.js';
 import { formatDate, formatRupees } from '../utils/format.js';
 import AgreementCard from '../components/AgreementCard.jsx';
 import CancelBooking from '../components/CancelBooking.jsx';
 import DemandCard from '../components/DemandCard.jsx';
+import JourneySteps from '../components/JourneySteps.jsx';
 import PaymentPlanCard from '../components/PaymentPlanCard.jsx';
 import PaymentList from '../components/PaymentList.jsx';
 import MilestoneTimeline from '../components/MilestoneTimeline.jsx';
@@ -23,13 +24,11 @@ const rise = (delay = 0) => ({
 
 export default function MyPaymentsPage() {
   const [mine, setMine] = useState(null);           // MyBooking
-  const [projectName, setProjectName] = useState('');
   const [milestones, setMilestones] = useState([]);
   const [msError, setMsError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [payingId, setPayingId] = useState(null);
   const [visits, setVisits] = useState([]);
   const [visitsError, setVisitsError] = useState('');
 
@@ -43,9 +42,7 @@ export default function MyPaymentsPage() {
       const data = await getMyBooking();
       setMine(data);
       if (data.unit) {
-        const pid = data.unit.project_id;
-        getProject(pid).then((p) => setProjectName(p.name)).catch(() => setProjectName(''));
-        getMilestones(pid)
+        getMilestones(data.unit.project_id)
           .then((list) => { setMilestones(list); setMsError(''); })
           .catch((e) => setMsError(e.message));
       }
@@ -64,24 +61,16 @@ export default function MyPaymentsPage() {
     return () => clearInterval(timer);
   }, [load, loadVisits, attempt]);
 
-  async function pay(demand) {
-    setPayingId(demand.id);
-    try {
-      await payDemand(demand.id);
-      toast.success('Payment recorded');
-      await load(true);
-    } catch (e) {
-      toast.error(e.message);
-    } finally {
-      setPayingId(null);
-    }
+  async function payShare(demand, reference) {
+    await payMyShare(demand.id, reference);   // errors are shown by ShareForm
+    await load(true);
   }
 
   async function decide(visit, decision) {
     try {
       await decideVisit(visit.id, decision);
       toast.success(decision === 'interested' ? 'Booking is open – choose your flat' : 'No problem. You can change your answer any time');
-      await loadVisits();
+      await Promise.all([loadVisits(), load(true)]);
     } catch (e) {
       toast.error(e.message);
     }
@@ -135,12 +124,14 @@ export default function MyPaymentsPage() {
     </motion.div>
   );
 
+  const journey = mine && <JourneySteps current={mine.current_step} nextStep={mine.next_step} />;
   const cancelled = mine && mine.booking && mine.booking.status === 'cancelled' ? mine.booking : null;
 
   if (!mine || !mine.booking || cancelled) {
     return (
       <section className="section p3-page">
         {header}
+        {journey}
         {decisionCards}
         {cancelled && (
           <motion.div className="card receipts-card" {...rise()}>
@@ -160,12 +151,13 @@ export default function MyPaymentsPage() {
     );
   }
 
-  const { booking, unit, demands, payments, summary } = mine;
+  const { booking, unit, project, demands, payments, summary } = mine;
   const paidPct = summary && summary.total_price > 0 ? Math.min(100, (summary.paid_amount / summary.total_price) * 100) : 0;
 
   return (
     <section className="section p3-page">
       {header}
+      {journey}
       {decisionCards}
 
       <div className="p3-stack">
@@ -174,7 +166,7 @@ export default function MyPaymentsPage() {
             <p className="eyebrow">Your home</p>
             <h2 className="pay-unit">{booking.unit_no}</h2>
             <div className="pay-head-meta">
-              {projectName && <span><Building2 size={15} /> {projectName}</span>}
+              <span><Building2 size={15} /> {project.name}</span>
               <span><CalendarDays size={15} /> Booked {formatDate(booking.booked_at)}</span>
               <span><KeyRound size={15} /> {booking.booking_no}</span>
               {unit && <span className="muted small">{unit.bhk} BHK · {unit.carpet_area} sq ft carpet</span>}
@@ -210,17 +202,17 @@ export default function MyPaymentsPage() {
 
         <motion.div {...rise(0.08)}>
           <div className="section-head" style={{ marginBottom: '1.2rem', marginTop: '1.5rem' }}>
-            <h2 className="section-title" style={{ fontSize: 'clamp(1.8rem, 3vw, 2.4rem)' }}>Payment <em>demands</em></h2>
-            <p className="p3-hint"><ShieldCheck size={15} /> A demand can only be raised after photo proof is uploaded.</p>
+            <h2 className="section-title" style={{ fontSize: 'clamp(1.8rem, 3vw, 2.4rem)' }}>Demand <em>letters</em></h2>
+            <p className="p3-hint"><ShieldCheck size={15} /> A demand letter needs a stage photo verified by the site engineer.</p>
           </div>
           {demands.length === 0 ? (
             <div className="card">
-              <p className="muted"><Wallet size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} />No payment demands yet. You'll see each one here with its photo proof.</p>
+              <p className="muted"><Wallet size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} />No demand letters yet. You'll see each one here with its photo proof.</p>
             </div>
           ) : (
             <div className="demand-list">
               {demands.map((d) => (
-                <DemandCard key={d.id} demand={d} onPay={pay} paying={payingId === d.id} />
+                <DemandCard key={d.id} demand={d} booking={booking} projectName={project.name} onPayShare={(reference) => payShare(d, reference)} />
               ))}
             </div>
           )}
