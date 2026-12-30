@@ -11,6 +11,7 @@ import MyPaymentsPage from './pages/MyPaymentsPage.jsx';
 import EngineerPage from './pages/EngineerPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
 import AddBuildingPage from './pages/AddBuildingPage.jsx';
+import CompanyPage from './pages/CompanyPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
 
 // Route roles follow CONTRACT 8.1 + 8.6 (role-card login).
@@ -21,6 +22,7 @@ export default function App() {
         <Routes>
           <Route element={<Layout />}>
             <Route path="/" element={<TowerPage />} />
+            <Route path="/company" element={<CompanyPage />} />
             <Route path="/login" element={<RolePickerPage />} />
             <Route path="/login/:roleSlug" element={<RoleLoginPage />} />
             <Route path="/book/:unitId" element={<ProtectedRoute roles={['buyer']}><BookingPage /></ProtectedRoute>} />

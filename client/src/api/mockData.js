@@ -38,8 +38,32 @@ const projects = [
     floors_per_tower: 8,
     units_per_floor: 4,
     built_floors: 5,
+    company_id: 1,
+    city: 'Ahmedabad',
+    state: 'Gujarat',
+    locality: 'Gota',
+    lat: 23.1036,
+    lng: 72.541,
+    style: 'courtyard',
+    primary_color: '#F3E6D3',
+    secondary_color: '#8B5E3C',
+    roof_color: '#B5543A',
+    photo_url: null,
   },
 ];
+// Live numbers, same rules as CONTRACT 9.2.
+function projectJson(p) {
+  const pUnits = units.filter((u) => u.project_id === p.id);
+  const free = pUnits.filter((u) => u.status === 'available');
+  return clone({
+    ...p,
+    stats: {
+      total_units: pUnits.length,
+      available_units: free.filter((u) => shownStatus(u, p.built_floors) === 'available').length,
+      starting_price: free.length ? Math.min(...free.map((u) => priceBreakdown(u).total_price)) : null,
+    },
+  });
+}
 function findProject(projectId) {
   return projects.find((p) => p.id === Number(projectId));
 }
@@ -316,7 +340,7 @@ function visitJson(v) {
 export function getProject(projectId) {
   const p = findProject(projectId);
   if (!p) fail('Project not found');
-  return clone(p);
+  return projectJson(p);
 }
 
 export function getUnits(projectId = 1) {
@@ -385,7 +409,7 @@ export function searchUnits(filters) {
 }
 
 export function getProjects() {
-  return [...projects].sort((a, b) => a.id - b.id).map(clone);
+  return [...projects].sort((a, b) => a.id - b.id).map(projectJson);
 }
 
 // POST /api/projects (admin) – same checks + texts as CONTRACT 8.2. All-or-nothing like one transaction.
@@ -396,12 +420,15 @@ export function createProject(token, data = {}) {
   const location = String(d.location ?? '').trim();
   if (!name) fail('name is required');
   if (!location) fail('location is required');
+  const city = String(d.city ?? '').trim();
+  if (!city) fail('city is required');
+  if (!(d.lat >= 6 && d.lat <= 37 && d.lng >= 68 && d.lng <= 98)) fail('Pick the building location on the map');
   const towers = Array.isArray(d.towers) ? d.towers.map((t) => String(t ?? '').trim()) : [];
   if (towers.length < 1 || towers.length > 4 || towers.some((t) => !t)) fail('towers must have 1 to 4 names');
   const floors = Number(d.floors_per_tower);
   if (!Number.isInteger(floors) || floors < 1 || floors > 20) fail('floors_per_tower must be 1 to 20');
   const upf = Number(d.units_per_floor);
-  if (!Number.isInteger(upf) || upf < 1 || upf > 4) fail('units_per_floor must be 1 to 4');
+  if (!Number.isInteger(upf) || upf < 1 || upf > 8) fail('units_per_floor must be 1 to 8');
   const types = Array.isArray(d.unit_types) ? d.unit_types : [];
   const positions = types.map((t) => Number(t && t.position)).sort((a, b) => a - b);
   if (types.length !== upf || positions.some((p, i) => p !== i + 1)) {
@@ -423,6 +450,17 @@ export function createProject(token, data = {}) {
     floors_per_tower: floors,
     units_per_floor: upf,
     built_floors: Number(d.built_floors) || 0,
+    company_id: 1,
+    city,
+    state: String(d.state ?? '').trim(),
+    locality: String(d.locality ?? '').trim(),
+    lat: d.lat,
+    lng: d.lng,
+    style: d.style || 'courtyard',
+    primary_color: d.primary_color || '#F3E6D3',
+    secondary_color: d.secondary_color || '#8B5E3C',
+    roof_color: d.roof_color || '#B5543A',
+    photo_url: null,
   };
   const unitTypes = types.map((t) => ({
     position: Number(t.position),
@@ -437,7 +475,7 @@ export function createProject(token, data = {}) {
   projects.push(p);
   const rows = generateUnits(p, unitTypes, Number(d.floor_rise_per_floor) || 0, Number(d.maintenance_deposit) || 0);
   addStandardMilestones(p.id);
-  return { project: clone(p), units_created: rows.length };
+  return { project: projectJson(p), units_created: rows.length };
 }
 
 // ======================= Phase 3 =======================
@@ -761,4 +799,96 @@ export function getAdminSummary(projectId = 1) {
     total_pending: ds.filter((d) => d.status !== 'paid').reduce((s, d) => s + d.amount, 0),
     pending_proofs: milestones.filter((m) => m.project_id === pid && m.status === 'pending').length,
   };
+}
+
+// ======================= Phase 5-A =======================
+const company = {
+  id: 1,
+  name: 'Aashray',
+  tagline: 'A Little help, A better Life',
+  about: 'Aashray builds honest homes across India – real area, true price, proof before payment.',
+  headquarters: 'Ahmedabad, Gujarat',
+  logo_url: null,
+  founded_year: null,
+  created_at: '2026-12-30T10:00:00Z',
+};
+const room = (name, length_ft, width_ft) => ({ name, length_ft, width_ft });
+const DEFAULT_ROOMS = {
+  1: [room('Living', 14, 12), room('Kitchen', 9, 8), room('Bedroom 1', 12, 11), room('Bath 1', 7, 5), room('Balcony', 8, 4)],
+  2: [room('Living', 16, 12), room('Kitchen', 10, 8), room('Bedroom 1', 12, 11), room('Bedroom 2', 11, 10), room('Bath 1', 7, 5), room('Bath 2', 7, 5), room('Balcony', 10, 4)],
+  3: [room('Living', 18, 14), room('Kitchen', 11, 9), room('Bedroom 1', 14, 12), room('Bedroom 2', 12, 11), room('Bedroom 3', 12, 10), room('Bath 1', 8, 5), room('Bath 2', 7, 5), room('Balcony', 12, 5)],
+};
+const floorPlans = [1, 2, 3].map((bhk) => ({ id: bhk, project_id: 1, bhk, image_url: null, rooms: DEFAULT_ROOMS[bhk], created_at: '2026-12-30T10:00:00Z' }));
+
+function photoUrl(file) {
+  if (!file) fail('Photo proof is required');
+  if (!['image/jpeg', 'image/png'].includes(file.type)) fail('Only JPG or PNG photos are allowed');
+  if (file.size > MAX_PHOTO_BYTES) fail('Photo must be smaller than 5 MB');
+  return URL.createObjectURL(file);
+}
+function requireProject(projectId) {
+  const p = findProject(projectId);
+  if (!p) fail('Project not found');
+  return p;
+}
+
+export const getCompany = () => clone(company);
+
+export function updateCompany(token, data = {}) {
+  requireRole(token, ['admin']);
+  const text = (v) => String(v ?? '').trim() || null;
+  if (!text(data.name)) fail('name is required');
+  for (const key of ['name', 'tagline', 'about', 'headquarters']) company[key] = text(data[key]);
+  company.founded_year = data.founded_year ?? null;
+  return clone(company);
+}
+
+export function uploadCompanyLogo(token, file) {
+  requireRole(token, ['admin']);
+  company.logo_url = photoUrl(file);
+  return clone(company);
+}
+
+export function updateProject(token, projectId, data = {}) {
+  requireRole(token, ['admin']);
+  const p = requireProject(projectId);
+  const styles = ['courtyard', 'modern_glass', 'brick_classic', 'slim_tower'];
+  if (data.style && !styles.includes(data.style)) fail('style must be courtyard, modern_glass, brick_classic or slim_tower');
+  const colours = ['primary_color', 'secondary_color', 'roof_color'];
+  if (colours.some((k) => data[k] && !/^#[0-9a-f]{6}$/i.test(data[k]))) fail('Colours must be hex like #A1B2C3');
+  if (data.built_floors < 0 || data.built_floors > p.floors_per_tower) fail('built_floors must be 0 to floors_per_tower');
+  for (const key of ['style', ...colours, 'built_floors']) if (data[key] !== undefined && data[key] !== null) p[key] = data[key];
+  return projectJson(p);
+}
+
+export function uploadProjectPhoto(token, projectId, file) {
+  requireRole(token, ['admin']);
+  const url = photoUrl(file);
+  const p = requireProject(projectId);
+  p.photo_url = url;
+  return projectJson(p);
+}
+
+export function getFloorPlans(projectId) {
+  const p = requireProject(projectId);
+  return floorPlans.filter((x) => x.project_id === p.id).sort((a, b) => a.bhk - b.bhk).map(clone);
+}
+
+export function saveFloorPlan(token, projectId, bhk, rooms, file) {
+  requireRole(token, ['admin']);
+  const p = requireProject(projectId);
+  if (![1, 2, 3].includes(Number(bhk))) fail('bhk must be 1, 2 or 3');
+  if (!Array.isArray(rooms) || rooms.length < 2) fail('Add at least 2 rooms');
+  const okLength = (v) => typeof v === 'number' && v >= 1 && v <= 60;
+  if (rooms.some((r) => !String(r.name ?? '').trim() || !okLength(r.length_ft) || !okLength(r.width_ft))) {
+    fail('Each room needs a name, length_ft and width_ft (1–60)');
+  }
+  const image = file ? photoUrl(file) : null;
+  let plan = floorPlans.find((x) => x.project_id === p.id && x.bhk === Number(bhk));
+  if (!plan) {
+    plan = { id: floorPlans.length + 1, project_id: p.id, bhk: Number(bhk), image_url: null };
+    floorPlans.push(plan);
+  }
+  Object.assign(plan, { rooms: clone(rooms), created_at: nowIso(), image_url: image || plan.image_url });
+  return clone(plan);
 }

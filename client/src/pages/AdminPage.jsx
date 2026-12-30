@@ -3,13 +3,16 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { ArrowUpRight, Building2, Plus, X, Send, ShieldCheck, Info, Phone, CalendarDays, Users, ClipboardList, MapPinCheck } from 'lucide-react';
+import { ArrowUpRight, Building2, Plus, X, Send, ShieldCheck, Info, Phone, CalendarDays, Users, ClipboardList, MapPinCheck, Map as MapIcon, BadgeInfo } from 'lucide-react';
 import { checkInVisit, createPaymentDemand, getAllBookings, getMilestones, getPaymentDemands, getSiteVisits } from '../api/api.js';
 import { formatDate, formatRupees } from '../utils/format.js';
 import DemandCard from '../components/DemandCard.jsx';
 import VisitList from '../components/VisitList.jsx';
 import SummaryCards from '../components/SummaryCards.jsx';
+import AdminBuildings from '../components/AdminBuildings.jsx';
+import CompanyProfileForm from '../components/CompanyProfileForm.jsx';
 import ProjectPicker from '../components/ProjectPicker.jsx';
+import '../styles/phase5.css';
 import '../styles/phase4.css';
 import '../styles/phase3.css';
 
@@ -118,7 +121,16 @@ export default function AdminPage() {
         <button type="button" role="tab" aria-selected={tab === 'visits'} className={tab === 'visits' ? 'active' : ''} onClick={() => setTab('visits')}>
           <MapPinCheck size={15} /> Site visits
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'buildings'} className={tab === 'buildings' ? 'active' : ''} onClick={() => setTab('buildings')}>
+          <MapIcon size={15} /> Our buildings
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'company'} className={tab === 'company' ? 'active' : ''} onClick={() => setTab('company')}>
+          <BadgeInfo size={15} /> Company profile
+        </button>
       </div>
+
+      {tab === 'buildings' && <AdminBuildings />}
+      {tab === 'company' && <CompanyProfileForm />}
 
       {tab === 'visits' && (
         <motion.div className="card table-card" {...rise()}>

@@ -26,7 +26,7 @@ export default function Layout() {
       </main>
       <footer className="app-footer">
         <span className="footer-brand">Aashray</span>
-        <span className="muted">A Little help, A better Life · Honest homes in Ahmedabad</span>
+        <span className="muted">A Little help, A better Life · Honest homes across India</span>
       </footer>
     </div>
   );

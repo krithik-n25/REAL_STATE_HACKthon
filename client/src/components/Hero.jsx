@@ -20,7 +20,7 @@ const rise = (delay = 0) => ({
   transition: { duration: 0.9, delay, ease: [0.22, 1, 0.36, 1] },
 });
 
-export default function Hero({ project }) {
+export default function Hero() {
   return (
     <section className="hero" aria-label="Aashray">
       <div className="hero-frame">
@@ -31,10 +31,10 @@ export default function Hero({ project }) {
 
         <motion.div className="hero-intro" {...rise(0.35)}>
           <p className="hero-lead">
-            A Little help, A better Life. Honest homes{project ? ` at ${project.name}, ${project.location}` : ' in Ahmedabad'}: real area, true price, no surprises.
+            A Little help, A better Life. Honest homes across India: real area, true price, no surprises.
           </p>
           <a href="#explore" className="link-underline link-underline--light">
-            Explore the tower <ArrowUpRight size={16} />
+            Find your home on the map <ArrowUpRight size={16} />
           </a>
         </motion.div>
 
@@ -47,7 +47,7 @@ export default function Hero({ project }) {
         ))}
 
         <motion.p className="hero-corner" {...rise(0.8)}>
-          Honest homes<br />built around<br />courtyards<br />in Gujarat
+          Honest homes<br />built around<br />courtyards<br />across India
         </motion.p>
 
         <motion.ul className="hero-features" {...rise(0.9)}>

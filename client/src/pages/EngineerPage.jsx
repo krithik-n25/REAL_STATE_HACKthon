@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { CheckCircle2, Camera, Expand, HardHat } from 'lucide-react';
-import { fileUrl, getMilestones, uploadMilestoneProof } from '../api/api.js';
+import { ArrowLeft, CheckCircle2, Camera, Expand, HardHat } from 'lucide-react';
+import { fileUrl, getMilestones, getProjects, uploadMilestoneProof } from '../api/api.js';
 import { formatDate } from '../utils/format.js';
+import { useLoad } from '../utils/useLoad.js';
+import BuildingExplorer from '../components/BuildingExplorer.jsx';
+import LoadState from '../components/LoadState.jsx';
+import IndiaMap from '../components/map/IndiaMap.jsx';
 import ProjectPicker from '../components/ProjectPicker.jsx';
 import ProofUploader from '../components/ProofUploader.jsx';
 import PhotoLightbox from '../components/PhotoLightbox.jsx';
@@ -11,7 +15,8 @@ import '../styles/phase3.css';
 
 // Site engineer: upload a photo when a milestone is done. No bookings or money on this page.
 export default function EngineerPage() {
-  const [projectId, setProjectId] = useState(1);
+  const [projectId, setProjectId] = useState(null);   // null = still choosing on the map
+  const buildings = useLoad(getProjects);
   const [milestones, setMilestones] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -20,6 +25,7 @@ export default function EngineerPage() {
   const closePhoto = useCallback(() => setPhoto(null), []);
 
   useEffect(() => {
+    if (!projectId) return undefined;
     let cancelled = false;
     setLoading(true);
     setError('');
@@ -50,6 +56,15 @@ export default function EngineerPage() {
         </p>
       </div>
 
+      <BuildingExplorer
+        projectId={projectId}
+        map={buildings.data
+          ? <IndiaMap compact projects={buildings.data} actionLabel="See its stages" onView={(p) => setProjectId(p.id)} />
+          : <LoadState {...buildings} text="Loading buildings…" />}
+      >
+      <button type="button" className="btn btn-outline btn-sm back-to-map" onClick={() => setProjectId(null)}>
+        <ArrowLeft size={15} /> Back to India map
+      </button>
       <div className="eng-layout">
         <aside className="card eng-side">
           <ProjectPicker value={projectId} onChange={setProjectId} />
@@ -127,6 +142,7 @@ export default function EngineerPage() {
           )}
         </div>
       </div>
+      </BuildingExplorer>
 
       <AnimatePresence>
         {photo && <PhotoLightbox src={photo.src} caption={photo.caption} onClose={closePhoto} />}

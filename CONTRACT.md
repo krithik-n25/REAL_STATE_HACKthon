@@ -694,3 +694,12 @@ floor plans for 1, 2 and 3 BHK.
 ### 9.6 Honesty rule
 We never say that AI turns a photo into a 3D model. The UI text is:
 "3D generated from your building's photo colours and the style you choose".
+
+### 9.7 Pages (adds to 8.1)
+| Page | Who | What |
+|---|---|---|
+| / | everyone | India map. With ?project=<id>: that building in live 3D ("Back to India map" removes it) |
+| /company | everyone | public company page, linked in every role's navbar |
+| /admin | admin | new tabs "Our buildings" and "Company profile" |
+| /engineer | site_engineer | choose a building on the map before seeing its stages |
+Map: Leaflet with OpenStreetMap tiles (needs internet), attribution "© OpenStreetMap contributors".

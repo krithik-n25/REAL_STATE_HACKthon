@@ -33,6 +33,12 @@ async function request(method, path, body, isForm = false) {
   return data;
 }
 
+function photoForm(file, field = 'photo') {
+  const form = new FormData();
+  if (file) form.append(field, file);
+  return form;
+}
+
 // ---------- Phase 1 ----------
 export const getHealth = () => USE_MOCK ? mockCall(() => ({ status: 'ok' })) : request('GET', '/api/health');
 export const getProject = (projectId) => USE_MOCK ? mockCall(() => mock.getProject(projectId)) : request('GET', `/api/projects/${projectId}`);
@@ -62,9 +68,7 @@ export const getMilestones = async (projectId = 1) => USE_MOCK ? mockCall(() => 
 export const getPaymentDemands = async (bookingId) => USE_MOCK ? mockCall(() => mock.getPaymentDemands(getToken(), bookingId)) : (await request('GET', `/api/payment-demands?booking_id=${bookingId}`)).payment_demands;
 export function uploadMilestoneProof(milestoneId, file) {
   if (USE_MOCK) return mockCall(() => mock.uploadMilestoneProof(milestoneId, file));
-  const form = new FormData();
-  form.append('photo', file);
-  return request('POST', `/api/milestones/${milestoneId}/proof`, form, true);
+  return request('POST', `/api/milestones/${milestoneId}/proof`, photoForm(file), true);
 }
 export const createPaymentDemand = (data) => USE_MOCK ? mockCall(() => mock.createPaymentDemand(data)) : request('POST', '/api/payment-demands', data);
 export const payDemand = (demandId) => USE_MOCK ? mockCall(() => mock.payDemand(getToken(), demandId)) : request('PATCH', `/api/payment-demands/${demandId}/pay`);
@@ -75,3 +79,18 @@ export const createSiteVisit = (data) => USE_MOCK ? mockCall(() => mock.createSi
 export const getSiteVisits = async () => USE_MOCK ? mockCall(() => mock.getSiteVisits(getToken())) : (await request('GET', '/api/site-visits')).site_visits;
 export const checkInVisit = (visitId, otp) => USE_MOCK ? mockCall(() => mock.checkInVisit(visitId, otp)) : request('POST', `/api/site-visits/${visitId}/check-in`, { otp });
 export const getAdminSummary = (projectId = 1) => USE_MOCK ? mockCall(() => mock.getAdminSummary(projectId)) : request('GET', `/api/admin/summary?project_id=${projectId}`);
+
+// ---------- Phase 5-A ----------
+export const getCompany = () => USE_MOCK ? mockCall(() => mock.getCompany()) : request('GET', '/api/company');
+export const updateCompany = (data) => USE_MOCK ? mockCall(() => mock.updateCompany(getToken(), data)) : request('PUT', '/api/company', data);
+export const uploadCompanyLogo = (file) => USE_MOCK ? mockCall(() => mock.uploadCompanyLogo(getToken(), file)) : request('POST', '/api/company/logo', photoForm(file), true);
+export const updateProject = (id, data) => USE_MOCK ? mockCall(() => mock.updateProject(getToken(), id, data)) : request('PATCH', `/api/projects/${id}`, data);
+export const uploadProjectPhoto = (id, file) => USE_MOCK ? mockCall(() => mock.uploadProjectPhoto(getToken(), id, file)) : request('POST', `/api/projects/${id}/photo`, photoForm(file), true);
+export const getFloorPlans = async (projectId) => USE_MOCK ? mockCall(() => mock.getFloorPlans(projectId)) : (await request('GET', `/api/projects/${projectId}/floor-plans`)).floor_plans;
+export function saveFloorPlan(projectId, bhk, rooms, file) {
+  if (USE_MOCK) return mockCall(() => mock.saveFloorPlan(getToken(), projectId, bhk, rooms, file));
+  const form = photoForm(file, 'image');
+  form.append('bhk', bhk);
+  form.append('rooms', JSON.stringify(rooms));
+  return request('POST', `/api/projects/${projectId}/floor-plans`, form, true);
+}

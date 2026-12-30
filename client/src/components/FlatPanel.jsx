@@ -175,7 +175,7 @@ export default function FlatPanel({ unitId, liveStatus, builtFloors = null, onCl
               </button>
             )}
             {role === 'guest' && (
-              <button type="button" className="btn btn-outline btn-block flat-visit-btn" onClick={() => navigate(`/login/buyer?next=${encodeURIComponent('/#explore')}`)}>
+              <button type="button" className="btn btn-outline btn-block flat-visit-btn" onClick={() => navigate(`/login/buyer?next=${encodeURIComponent(`/?project=${unit.project_id}#explore`)}`)}>
                 <CalendarDays size={17} /> Login as buyer to book a visit
               </button>
             )}

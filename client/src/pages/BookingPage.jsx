@@ -148,7 +148,7 @@ export default function BookingPage() {
       forgetHold(userId, id);
       try { await releaseHold(id); } catch { /* ignore */ }
     }
-    navigate('/#explore');
+    navigate(data ? `/?project=${data.unit.project_id}#explore` : '/#explore');
   }
 
   const unit = data ? data.unit : null;

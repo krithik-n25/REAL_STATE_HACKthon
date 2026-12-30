@@ -17,10 +17,10 @@ export const ROLE_CARDS = [
 ];
 
 export const NAV_LINKS = {
-  guest:         [{ to: '/', label: 'Explore' }],
-  buyer:         [{ to: '/', label: 'Explore' }, { to: '/my-payments', label: 'My Payments' }],
-  site_engineer: [{ to: '/', label: 'Explore' }, { to: '/engineer', label: 'Engineer Desk' }],
-  admin:         [{ to: '/', label: 'Explore' }, { to: '/admin', label: 'Admin Desk' }],
+  guest:         [{ to: '/', label: 'Explore' }, { to: '/company', label: 'Company' }],
+  buyer:         [{ to: '/', label: 'Explore' }, { to: '/company', label: 'Company' }, { to: '/my-payments', label: 'My Payments' }],
+  site_engineer: [{ to: '/', label: 'Explore' }, { to: '/company', label: 'Company' }, { to: '/engineer', label: 'Engineer Desk' }],
+  admin:         [{ to: '/', label: 'Explore' }, { to: '/company', label: 'Company' }, { to: '/admin', label: 'Admin Desk' }],
 };
 
 // Protected pages → roles allowed (public pages are not listed).
