@@ -695,6 +695,14 @@ floor plans for 1, 2 and 3 BHK.
 We never say that AI turns a photo into a 3D model. The UI text is:
 "3D generated from your building's photo colours and the style you choose".
 
+How the 3D uses this data (frontend only, no extra API):
+- style picks the building design; a building without style or colours is drawn as "courtyard" in the Aashray colours.
+- primary_color = walls, secondary_color = trims / glass tint, roof_color = roof. Status colours stay on the glass and balcony of each flat.
+- Flat interiors are drawn from FloorPlan.rooms for the flat's bhk. Room areas are exact; the shape is adjusted a little so the rooms fit together.
+- Even unit.position = mirrored layout. Window view: "Garden view" on floors 0–2, "City view" from floor 3.
+- Note under the drawing: "Indicative layout from builder's room list · RERA carpet area: X sq ft". No saved floor plan yet: "Typical layout – the builder has not added a room list yet".
+- FloorPlan.image_url is shown as the "Builder's plan" tab.
+
 ### 9.7 Pages (adds to 8.1)
 | Page | Who | What |
 |---|---|---|

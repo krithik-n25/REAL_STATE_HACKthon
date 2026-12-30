@@ -3,18 +3,15 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Sky } from '@react-three/drei';
 import * as THREE from 'three';
 import { RotateCcw, Move3d } from 'lucide-react';
-import FlatBox, { FLAT } from './FlatBox.jsx';
+import FlatBox from './FlatBox.jsx';
+import { TowerShell } from './Shells.jsx';
+import { buildingLook } from './buildingLook.js';
+import { CELL, FLAT, FLOOR_H, PLINTH, SLAB } from './shapes.js';
 import { sceneColors } from './sceneColors.js';
 import { isUnbuilt, shownStatus } from '../../utils/format.js';
 import { LabelLayer, LabelProjector, useLabelRefs } from './ScreenLabels.jsx';
 import '../../styles/phase4.css';
 
-// ---- Layout constants (1 unit ≈ 4 m) ----
-const GAP = 0.1;
-const CELL = FLAT.w + GAP;              // flat pitch inside a floor
-const SLAB = 0.12;
-const FLOOR_H = FLAT.h + SLAB;          // one storey
-const PLINTH = 0.3;
 const TOWER_GAP = 6;
 
 // Footprint of one floor for 1–8 flats:
@@ -76,7 +73,8 @@ function flatLayout(shape, u) {
     const x = (shape.towerX[u.tower] ?? 0) + cx * CELL;
     const z = cz * CELL;
     const y = PLINTH + u.floor * FLOOR_H + SLAB + FLAT.h / 2;
-    layoutCache.set(key, { position: [x, y, z], outX, outZ });
+    const corner = Math.abs(Math.abs(cx) - (shape.slot.cols - 1) / 2) < 0.01;
+    layoutCache.set(key, { position: [x, y, z], outX, outZ, corner });
   }
   return layoutCache.get(key);
 }
@@ -109,9 +107,13 @@ function useTileTexture(color, grout) {
   }, [color, grout]);
 }
 
-function Ground({ shape }) {
+// Paving around the towers, one kind per style.
+const PAVING = { courtyard: 'floorTile', modern_glass: 'tileFloor', brick_classic: 'woodFloor', slim_tower: 'ground' };
+
+function Ground({ shape, look }) {
   const c = sceneColors();
-  const tiles = useTileTexture(c.floorTile, c.wall);
+  const paving = c[PAVING[look.style]];
+  const tiles = useTileTexture(paving, c.wall);
   const single = shape.towers.length === 1;
   const plazaW = shape.spanW + 7 + (single ? 8 : 0);
   const plazaD = shape.d + 8;
@@ -148,7 +150,9 @@ function Ground({ shape }) {
         <meshStandardMaterial color={c.ground} roughness={0.9} />
       </mesh>
       {/* courtyard planter with banana plants + tree between the towers */}
-      {planters.map((x) => <Planter key={x} position={[x, 0.12, 0]} />)}
+      {planters.map((x) => <Planter key={x} position={[x, 0.12, 0]} color={paving} />)}
+      {/* pool in front of the modern buildings */}
+      {(look.style === 'modern_glass' || look.style === 'slim_tower') && <Pool position={[single ? -shape.w / 2 - 3.4 : 0, 0.12, single ? 0 : hd - 1.5]} long={!single} />}
       {/* trees around */}
       {trees.map(([x, z], i) => (
         <Tree key={i} position={[x, 0, z]} scale={0.9 + (i % 3) * 0.18} />
@@ -157,13 +161,30 @@ function Ground({ shape }) {
   );
 }
 
-function Planter({ position }) {
+function Pool({ position, long }) {
+  const c = sceneColors();
+  const [w, d] = long ? [5, 1.6] : [2.6, 5];
+  return (
+    <group position={position}>
+      <mesh position={[0, 0.06, 0]} receiveShadow>
+        <boxGeometry args={[w + 0.4, 0.12, d + 0.4]} />
+        <meshStandardMaterial color={c.white} roughness={0.6} />
+      </mesh>
+      <mesh position={[0, 0.125, 0]} receiveShadow>
+        <boxGeometry args={[w, 0.02, d]} />
+        <meshStandardMaterial color={c.water} roughness={0.08} metalness={0.2} />
+      </mesh>
+    </group>
+  );
+}
+
+function Planter({ position, color }) {
   const c = sceneColors();
   return (
     <group position={position}>
       <mesh position={[0, 0.18, 0]} castShadow receiveShadow>
         <boxGeometry args={[3.2, 0.36, 3.2]} />
-        <meshStandardMaterial color={c.floorTile} roughness={0.6} />
+        <meshStandardMaterial color={color} roughness={0.6} />
       </mesh>
       <mesh position={[0, 0.37, 0]} receiveShadow>
         <boxGeometry args={[2.9, 0.04, 2.9]} />
@@ -214,92 +235,30 @@ function Banana({ position, rotation = 0 }) {
   );
 }
 
-// Structure of one tower: plinth, slabs (wooden bands), carved-wood pillars, lanterns, terracotta hip roof.
-function TowerShell({ shape, name }) {
-  const c = sceneColors();
-  const { floors, w, d } = shape;
-  const x = shape.towerX[name] ?? 0;
-  const height = floors * FLOOR_H + SLAB;
-  const roofBaseY = PLINTH + height;
-  const hx = w / 2 + 0.22;
-  const hz = d / 2 + 0.22;
-  const pillars = [[-hx, hz], [hx, hz], [-hx, -hz], [hx, -hz]];
-  if (w > CELL) pillars.push([0, hz + 0.02], [0, -hz - 0.02]);
-  const roofSize = Math.max(w, d) + 1.6;
-  return (
-    <group>
-      {/* plinth step */}
-      <mesh position={[x, PLINTH / 2, 0]} castShadow receiveShadow>
-        <boxGeometry args={[w + 1.2, PLINTH, d + 1.2]} />
-        <meshStandardMaterial color={c.floorTile} roughness={0.55} />
-      </mesh>
-      {/* floor slabs = wooden beam bands */}
-      {Array.from({ length: floors + 1 }, (_, f) => (
-        <mesh key={f} position={[x, PLINTH + f * FLOOR_H + SLAB / 2, 0]} castShadow receiveShadow>
-          <boxGeometry args={[w + 0.5, SLAB, d + 0.5]} />
-          <meshStandardMaterial color={f === 0 ? c.wall : c.woodLight} roughness={0.7} />
-        </mesh>
-      ))}
-      {/* pillars */}
-      {pillars.map(([px, pz], i) => (
-        <group key={i} position={[x + px, PLINTH, pz]}>
-          <mesh position={[0, height / 2, 0]} castShadow>
-            <cylinderGeometry args={[0.1, 0.12, height, 12]} />
-            <meshStandardMaterial color={c.wood} roughness={0.55} />
-          </mesh>
-          <mesh position={[0, 0.12, 0]} castShadow>
-            <boxGeometry args={[0.32, 0.24, 0.32]} />
-            <meshStandardMaterial color={c.wood} roughness={0.6} />
-          </mesh>
-          {/* carved rings every floor */}
-          {Array.from({ length: floors }, (_, f) => (
-            <mesh key={f} position={[0, f * FLOOR_H + 0.55, 0]}>
-              <torusGeometry args={[0.12, 0.03, 6, 14]} />
-              <meshStandardMaterial color={c.woodLight} roughness={0.5} />
-            </mesh>
-          ))}
-          {/* lantern on the ground floor pillars */}
-          {pz > 0 && (
-            <mesh position={[0, 0.85, 0.14]}>
-              <sphereGeometry args={[0.07, 12, 12]} />
-              <meshStandardMaterial color={c.glow} emissive={c.accent} emissiveIntensity={2.2} />
-            </mesh>
-          )}
-        </group>
-      ))}
-      {/* eave + hip roof */}
-      <mesh position={[x, roofBaseY + 0.06, 0]} castShadow>
-        <boxGeometry args={[w + 1.3, 0.12, d + 1.3]} />
-        <meshStandardMaterial color={c.wood} roughness={0.6} />
-      </mesh>
-      {/* square pyramid, stretched to the footprint (outer group scales after the 45° turn) */}
-      <group position={[x, roofBaseY + 0.12 + 0.75, 0]} scale={[(w + 1.6) / roofSize, 1, (d + 1.6) / roofSize]}>
-        <mesh rotation={[0, Math.PI / 4, 0]} castShadow>
-          <coneGeometry args={[roofSize / Math.SQRT2, 1.5, 4, 1]} />
-          <meshStandardMaterial color={c.roof} roughness={0.75} flatShading />
-        </mesh>
-      </group>
-    </group>
-  );
-}
-
 // Camera + controls follow the building size, so a 1-floor bungalow and a 20-floor, 4-tower
 // project both fit the view. Runs again whenever the building shape changes.
-function frameBuilding(shape) {
+const FOV = 45;
+const VIEW_DIR = new THREE.Vector3(0.58, 0.32, 0.75).normalize();
+function frameBuilding(shape, top) {
+  const height = shape.height + top + 1.2;                // roof + the "Tower A" label
+  const radius = Math.hypot(shape.spanW + 3, shape.d + 3) / 2;
+  const half = Math.tan(((FOV / 2) * Math.PI) / 180);
+  const tall = (height / 2 + radius * VIEW_DIR.y) / half + radius * 0.6;
+  const wide = radius / half + radius * 0.6;              // for a square screen; CameraRig corrects it
   const size = Math.max(shape.spanW + 4, shape.height * 1.15, 12);
-  const dist = Math.max(24, size * 1.4);
   return {
-    target: [0, Math.max(2.5, shape.height * 0.42), 0],
-    position: [dist * 0.56, Math.max(10, shape.height * 0.62 + dist * 0.22), dist * 0.74],
-    maxDistance: Math.max(48, dist * 2),
+    target: [0, height * 0.47, 0],
+    distance: (aspect) => Math.max(20, tall, wide / aspect),
+    maxDistance: Math.max(48, tall * 2, wide * 3),
     shadow: Math.max(20, size * 0.75),
   };
 }
+const viewPosition = (view, aspect) => VIEW_DIR.clone().multiplyScalar(view.distance(aspect)).add(new THREE.Vector3(...view.target)).toArray();
 
 function CameraRig({ controls, view, shapeKey }) {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   useEffect(() => {
-    camera.position.set(...view.position);
+    camera.position.set(...viewPosition(view, size.width / size.height));
     camera.updateProjectionMatrix();
     const ctl = controls.current;
     if (ctl) {
@@ -328,13 +287,19 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
     : `${units.length}|${units[0]?.id ?? 0}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const shape = useMemo(() => buildingShape(project, units), [shapeKey]);
-  const view = useMemo(() => frameBuilding(shape), [shape]);
+  // Style and colours can change without a new shape (live preview while an admin picks colours).
+  const { style, primary_color: wall, secondary_color: trim, roof_color: roof } = project || {};
+  const look = useMemo(
+    () => buildingLook({ style, primary_color: wall, secondary_color: trim, roof_color: roof }),
+    [style, wall, trim, roof],
+  );
+  const view = useMemo(() => frameBuilding(shape, look.top), [shape, look.top]);
 
   // Overlay labels: "Tower A/B" above each roof + the hovered / selected flat.
   const labels = useMemo(() => {
     const list = shape.towers.map((name) => ({
       id: `tower-${name}`,
-      position: [shape.towerX[name] ?? 0, shape.height + 2.4, 0],
+      position: [shape.towerX[name] ?? 0, shape.height + look.top + 0.7, 0],
       content: <div className="tower-label">Tower {name}</div>,
     }));
     // "Under construction" tag beside the unbuilt floors of each tower.
@@ -366,14 +331,14 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shape, hoverId, selectedId, units, built]);
+  }, [shape, look.top, hoverId, selectedId, units, built]);
 
   return (
     <div className="tower3d">
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: view.position, fov: 45, near: 0.1, far: 400 }}
+        camera={{ position: viewPosition(view, 1), fov: FOV, near: 0.1, far: 400 }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
       >
         <Suspense fallback={null}>
@@ -395,9 +360,9 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
             shadow-bias={-0.0004}
           />
 
-          <Ground shape={shape} />
+          <Ground shape={shape} look={look} />
           {shape.towers.map((name) => (
-            <TowerShell key={name} shape={shape} name={name} />
+            <TowerShell key={name} shape={shape} x={shape.towerX[name] ?? 0} look={look} />
           ))}
           {units.map((u) => {
             const l = flatLayout(shape, u);
@@ -408,6 +373,8 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
                 position={l.position}
                 outX={l.outX}
                 outZ={l.outZ}
+                corner={l.corner}
+                look={look}
                 selected={u.id === selectedId}
                 hovered={u.id === hoverId}
                 onHover={setHoverId}
@@ -430,7 +397,7 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
             maxPolarAngle={Math.PI / 2.12}
             autoRotate={false}
           />
-          <CameraRig controls={controls} view={view} shapeKey={shape.key} />
+          <CameraRig controls={controls} view={view} shapeKey={`${shape.key}|${look.style}`} />
           <LabelProjector items={labels} refs={labelRefs} />
         </Suspense>
       </Canvas>

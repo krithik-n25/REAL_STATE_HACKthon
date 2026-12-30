@@ -107,3 +107,7 @@
 
 /* Flat types sit inside the explore section, so they need no side padding of their own. */
 .section .section { max-width: none; padding-left: 0; padding-right: 0; }
+
+/* ---------- walk-in view ---------- */
+.builder-plan { position: absolute; inset: 0; width: 100%; height: 100%; padding: 1.5rem; object-fit: contain; }
+.view-tag { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.9rem; border-radius: var(--radius-pill); background: var(--accent); color: var(--text); font-size: 0.78rem; font-weight: 500; white-space: nowrap; }

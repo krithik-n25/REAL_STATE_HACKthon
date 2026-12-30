@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { X, ArrowUpDown, Accessibility, HeartHandshake, ArrowUpRight, Box, Compass, LogIn, CalendarDays } from 'lucide-react';
@@ -7,6 +7,7 @@ import { capitalize, floorLabel, shownStatus, STATUS_LABEL } from '../utils/form
 import PriceBreakdown from './PriceBreakdown.jsx';
 import FloorPlan2D from './flat/FloorPlan2D.jsx';
 import FlatInterior3D from './flat/FlatInterior3D.jsx';
+import { flatPlan, viewLabel } from './flat/floorPlans.js';
 import ReadAloudButton from './ReadAloudButton.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSeniorMode } from '../context/SeniorModeContext.jsx';
@@ -15,7 +16,7 @@ import SiteVisitForm from './SiteVisitForm.jsx';
 
 // The Honest Flat Card. Fetches GET /api/units/{id} whenever the selected flat
 // (or its live status from polling) changes.
-export default function FlatPanel({ unitId, liveStatus, builtFloors = null, onClose }) {
+export default function FlatPanel({ unitId, liveStatus, builtFloors = null, floorPlans = null, onClose }) {
   const navigate = useNavigate();
   const { role, user } = useAuth();
   const { senior } = useSeniorMode();
@@ -42,6 +43,9 @@ export default function FlatPanel({ unitId, liveStatus, builtFloors = null, onCl
   const closeVisit = useCallback(() => setShowVisit(false), []);
 
   const unit = data && data.unit.id === unitId ? data.unit : null;
+  const bhk = unit?.bhk;
+  const position = unit?.position;
+  const plan = useMemo(() => (bhk ? flatPlan(floorPlans, bhk, position) : null), [floorPlans, bhk, position]);
   const status = unit ? shownStatus(unit, builtFloors) : null; // label only; booking rules use unit.status
   const breakdown = unit ? data.price_breakdown : null;
   const usablePct = unit ? Math.round((unit.carpet_area / unit.super_area) * 100) : 0;
@@ -98,12 +102,12 @@ export default function FlatPanel({ unitId, liveStatus, builtFloors = null, onCl
           <section className="panel-section">
             <h3 className="section-title-sm">Floor <em>plan</em></h3>
             <button type="button" className="plan-preview" onClick={() => setShowInterior(true)} aria-label="Open the 3D walk-in view">
-              <FloorPlan2D bhk={unit.bhk} facing={unit.facing} compact />
+              <FloorPlan2D plan={plan} facing={unit.facing} compact />
               <span className="plan-preview-cta glass-pill">
                 <Box size={15} /> Walk inside in 3D <ArrowUpRight size={14} />
               </span>
             </button>
-            <p className="muted small plan-facing"><Compass size={13} /> Balcony faces {unit.facing}</p>
+            <p className="muted small plan-facing"><Compass size={13} /> Balcony faces {unit.facing} · {viewLabel(unit.floor)}</p>
           </section>
 
           {/* Real area */}
@@ -190,8 +194,9 @@ export default function FlatPanel({ unitId, liveStatus, builtFloors = null, onCl
       <AnimatePresence>
         {showInterior && unit && (
           <FlatInterior3D
-            bhk={unit.bhk}
+            plan={plan}
             facing={unit.facing}
+            floor={unit.floor}
             title={`${unit.unit_no} · ${unit.bhk} BHK`}
             subtitle={`${floorLabel(unit.floor)} · ${capitalize(unit.facing)} facing · ${unit.carpet_area} sq ft carpet`}
             carpetArea={unit.carpet_area}

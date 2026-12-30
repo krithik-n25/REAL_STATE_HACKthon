@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { MapPin, CalendarDays, Hammer } from 'lucide-react';
-import { getProject, getUnits } from '../api/api.js';
+import { getFloorPlans, getProject, getUnits } from '../api/api.js';
 import { formatDate, shownStatus } from '../utils/format.js';
 import Legend from './Legend.jsx';
 import FlatPanel from './FlatPanel.jsx';
@@ -19,6 +19,7 @@ export default function LiveTower({ projectId, onPick }) {
   const [project, setProject] = useState(null);
   const [highlightIds, setHighlightIds] = useState(null);
   const [units, setUnits] = useState([]);
+  const [floorPlans, setFloorPlans] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState(null);
@@ -39,11 +40,12 @@ export default function LiveTower({ projectId, onPick }) {
     setError('');
     setSelectedId(null);
     setHighlightIds(null);
-    Promise.all([getProject(projectId), getUnits(projectId)])
-      .then(([p, u]) => {
+    Promise.all([getProject(projectId), getUnits(projectId), getFloorPlans(projectId)])
+      .then(([p, u, plans]) => {
         if (cancelled) return;
         setProject(p);
         setUnits(u);
+        setFloorPlans(plans);
       })
       .catch((e) => { if (!cancelled) setError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -149,13 +151,13 @@ export default function LiveTower({ projectId, onPick }) {
                 exit={isMobile ? { y: '100%' } : { x: 60, opacity: 0 }}
                 transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
               >
-                <FlatPanel unitId={selectedId} liveStatus={selectedUnit?.status} builtFloors={builtFloors} onClose={closePanel} />
+                <FlatPanel unitId={selectedId} liveStatus={selectedUnit?.status} builtFloors={builtFloors} floorPlans={floorPlans} onClose={closePanel} />
               </motion.aside>
             )}
           </AnimatePresence>
         </div>
 
-      {!loading && !error && <FlatTypes key={projectId} units={units} builtFloors={builtFloors} />}
+      {!loading && !error && <FlatTypes key={projectId} units={units} builtFloors={builtFloors} floorPlans={floorPlans} />}
     </>
   );
 }

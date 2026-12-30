@@ -3,10 +3,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
 import FloorPlan2D from './flat/FloorPlan2D.jsx';
 import FlatInterior3D from './flat/FlatInterior3D.jsx';
+import { flatPlan } from './flat/floorPlans.js';
 import { formatLakh, shownStatus } from '../utils/format.js';
 
 // "Flat Types" cards: one per BHK, built from the live unit list (no extra API).
-export default function FlatTypes({ units, builtFloors = null }) {
+export default function FlatTypes({ units, builtFloors = null, floorPlans = null }) {
   const [open, setOpen] = useState(null);
   const close = useCallback(() => setOpen(null), []);
 
@@ -21,6 +22,9 @@ export default function FlatTypes({ units, builtFloors = null }) {
     }
     return [...map.values()].sort((a, b) => a.bhk - b.bhk);
   }, [units, builtFloors]);
+
+  // One layout per BHK, kept between polls so the drawings and the 3D view stay still.
+  const plans = useMemo(() => Object.fromEntries([1, 2, 3].map((bhk) => [bhk, flatPlan(floorPlans, bhk)])), [floorPlans]);
 
   if (types.length === 0) return null;
 
@@ -45,7 +49,7 @@ export default function FlatTypes({ units, builtFloors = null }) {
             transition={{ duration: 0.7, delay: i * 0.1 }}
           >
             <button type="button" className="type-card-media" onClick={() => setOpen(t)} aria-label={`Walk inside a ${t.bhk} BHK in 3D`}>
-              <FloorPlan2D bhk={t.bhk} facing="north" compact />
+              <FloorPlan2D plan={plans[t.bhk]} facing="north" compact />
             </button>
             <div className="type-card-body">
               <div className="type-card-row">
@@ -66,7 +70,7 @@ export default function FlatTypes({ units, builtFloors = null }) {
       <AnimatePresence>
         {open && (
           <FlatInterior3D
-            bhk={open.bhk}
+            plan={plans[open.bhk]}
             facing={open.facing}
             title={`${open.bhk} BHK layout`}
             subtitle={`${open.carpet_area} sq ft carpet area`}

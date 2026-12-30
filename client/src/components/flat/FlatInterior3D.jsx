@@ -4,16 +4,16 @@ import { Canvas } from '@react-three/fiber';
 import { CameraControls, ContactShadows } from '@react-three/drei';
 import * as THREE from 'three';
 import { motion } from 'framer-motion';
-import { X, Box, Map as MapIcon, RotateCcw, Ruler } from 'lucide-react';
+import { X, Box, Building2, Image as ImageIcon, Map as MapIcon, RotateCcw, Ruler, Trees } from 'lucide-react';
 import Furniture from './Furniture.jsx';
 import FloorPlan2D from './FloorPlan2D.jsx';
-import { buildWalls, getPlan, planBounds, roomAreaSqft, roomSizeLabel } from './floorPlans.js';
+import { buildWalls, planBounds, roomAreaLabel, roomSizeLabel, viewLabel } from './floorPlans.js';
+import { fileUrl } from '../../api/api.js';
 import { sceneColors } from '../tower/sceneColors.js';
 import { LabelLayer, LabelProjector, useLabelRefs } from '../tower/ScreenLabels.jsx';
 
 const WALL_H = 1.25;      // cut-away height so you can look inside
-const EXT_T = 0.2;
-const INT_T = 0.12;
+const WALL_T = 0.15;      // 0.5 ft
 const SILL_H = 0.45;
 
 // ---- procedural floor textures (no image files) ----
@@ -104,7 +104,7 @@ function Walls({ plan, offset }) {
     <group>
       {segments.map((s, i) => {
         const len = s.to - s.from;
-        const t = s.exterior ? EXT_T : INT_T;
+        const t = WALL_T;
         const mid = (s.from + s.to) / 2;
         const ext = s.kind === 'wall' ? t : 0; // overlap at corners
         const [x, z] = s.axis === 'x' ? [mid - offset[0], s.at - offset[1]] : [s.at - offset[0], mid - offset[1]];
@@ -206,34 +206,48 @@ function FlatScene({ plan, hoverId, selectedId, setHoverId, setSelectedId }) {
   );
 }
 
+// On a narrow phone screen the camera steps back. The stage fills about 70% of the window height.
 function cameraPreset(view, b) {
-  const size = Math.max(b.w, b.d);
+  const aspect = window.innerWidth / (window.innerHeight * 0.7);
+  const size = Math.max(b.w, b.d) * Math.max(1, 1.15 / aspect);
   if (view === 'top') return [0, size * 1.45, 0.001, 0, 0, 0];
-  return [size * 0.55, size * 0.82, size * 0.95, 0, 0.2, 0];
+  return [size * 0.62, size * 0.95, size * 1.12, 0, -0.3, size * 0.04];
 }
 
-// Full-screen interactive walk-in view of one flat. Pass a unit (from the API) or just bhk + facing.
-export default function FlatInterior3D({ bhk, facing = 'north', title, subtitle, carpetArea, onClose }) {
-  const plan = getPlan(bhk);
+// Full-screen interactive walk-in view of one flat. plan comes from flatPlan().
+// floor is optional: a flat type has no floor, so it has no window view.
+export default function FlatInterior3D({ plan, facing = 'north', floor = null, title, subtitle, carpetArea, onClose }) {
   const b = useMemo(() => planBounds(plan), [plan]);
   const controls = useRef();
   const labelRefs = useLabelRefs();
   const [view, setView] = useState('3d');
-  const [mode, setMode] = useState('3d'); // '3d' canvas or '2d' drawing
+  const [mode, setMode] = useState('3d'); // '3d' canvas, '2d' drawing or 'image' = the builder's own plan
   const [hoverId, setHoverId] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const selectedRoom = plan.rooms.find((r) => r.id === selectedId);
 
-  const labels = useMemo(() => plan.rooms.map((r) => ({
-    id: r.id,
-    position: [r.x + r.w / 2 - b.cx, WALL_H + 0.35, r.z + r.d / 2 - b.cz],
-    content: (
-      <div className={`room-tag ${hoverId === r.id || selectedId === r.id ? 'is-active' : ''}`}>
-        <strong>{r.name}</strong>
-        <span>{roomSizeLabel(r)}</span>
-      </div>
-    ),
-  })), [plan, b, hoverId, selectedId]);
+  const outside = floor === null ? '' : viewLabel(floor);
+  const labels = useMemo(() => {
+    const list = plan.rooms.map((r) => ({
+      id: r.id,
+      position: [r.x + r.w / 2 - b.cx, WALL_H + 0.35, r.z + r.d / 2 - b.cz],
+      content: (
+        <div className={`room-tag ${hoverId === r.id || selectedId === r.id ? 'is-active' : ''}`}>
+          <strong>{r.name}</strong>
+          {r.length_ft && <span>{roomSizeLabel(r)} · {roomAreaLabel(r)}</span>}
+        </div>
+      ),
+    }));
+    if (outside) {
+      const balcony = plan.rooms.find((r) => r.type === 'balcony');
+      list.push({
+        id: 'view',
+        position: [(balcony ? balcony.x + balcony.w / 2 : plan.width / 2) - b.cx, WALL_H + 0.9, b.minZ - 1.6 - b.cz],
+        content: <div className="view-tag">{floor <= 2 ? <Trees size={15} /> : <Building2 size={15} />} {outside} · {facing}</div>,
+      });
+    }
+    return list;
+  }, [plan, b, hoverId, selectedId, outside, floor, facing]);
 
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose();
@@ -277,6 +291,11 @@ export default function FlatInterior3D({ bhk, facing = 'north', title, subtitle,
               <button type="button" className={mode === '2d' ? 'active' : ''} onClick={() => setMode('2d')}>
                 <Ruler size={15} /> Plan
               </button>
+              {plan.imageUrl && (
+                <button type="button" className={mode === 'image' ? 'active' : ''} onClick={() => { setMode('image'); setSelectedId(null); }}>
+                  <ImageIcon size={15} /> Builder's plan
+                </button>
+              )}
             </div>
             <button type="button" className="icon-btn glass-circle" onClick={onClose} aria-label="Close">
               <X size={18} />
@@ -285,7 +304,8 @@ export default function FlatInterior3D({ bhk, facing = 'north', title, subtitle,
         </div>
 
         <div className="interior-stage">
-          {mode === '3d' ? (
+          {mode === 'image' && <img className="builder-plan" src={fileUrl(plan.imageUrl)} alt={`Builder's floor plan for the ${plan.bhk} BHK`} />}
+          {mode === '3d' && (
             <>
               <Canvas
                 shadows
@@ -314,7 +334,7 @@ export default function FlatInterior3D({ bhk, facing = 'north', title, subtitle,
                     ref={controls}
                     makeDefault
                     minDistance={4}
-                    maxDistance={30}
+                    maxDistance={50}
                     maxPolarAngle={Math.PI / 2.15}
                     smoothTime={0.35}
                   />
@@ -333,9 +353,10 @@ export default function FlatInterior3D({ bhk, facing = 'north', title, subtitle,
                 <RotateCcw size={18} />
               </button>
             </>
-          ) : (
+          )}
+          {mode === '2d' && (
             <div className="interior-plan2d">
-              <FloorPlan2D bhk={bhk} facing={facing} activeRoomId={selectedId} onRoomClick={setSelectedId} />
+              <FloorPlan2D plan={plan} facing={facing} activeRoomId={selectedId} onRoomClick={setSelectedId} />
             </div>
           )}
 
@@ -343,14 +364,15 @@ export default function FlatInterior3D({ bhk, facing = 'north', title, subtitle,
             <motion.div className="room-card glass-panel" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} key={selectedRoom.id}>
               <p className="eyebrow">Room</p>
               <h3>{selectedRoom.name}</h3>
-              <p className="room-card-size">{roomSizeLabel(selectedRoom)} <span className="muted">· about {roomAreaSqft(selectedRoom)} sq ft</span></p>
+              <p className="room-card-size">{selectedRoom.length_ft ? `${roomSizeLabel(selectedRoom)} · ${roomAreaLabel(selectedRoom)}` : 'Connects the rooms'}</p>
               <p className="muted small">{selectedRoom.floor === 'wood' ? 'Wooden flooring' : selectedRoom.floor === 'tile' ? 'Anti-skid tiles' : 'Terracotta tiles'}</p>
             </motion.div>
           )}
         </div>
 
         <p className="interior-note muted small">
-          Indicative layout for a {bhk} BHK.{carpetArea ? ` Legal carpet area (RERA): ${carpetArea} sq ft.` : ''} Furniture is for scale only.
+          {plan.fromBuilder ? "Indicative layout from builder's room list" : 'Typical layout – the builder has not added a room list yet'}
+          {carpetArea ? ` · RERA carpet area: ${carpetArea} sq ft` : ''}
         </p>
       </motion.div>
     </motion.div>,
