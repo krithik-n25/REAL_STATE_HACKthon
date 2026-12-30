@@ -13,48 +13,49 @@ function nowIso(date = new Date()) {
 function isPast(iso) {
   return iso && new Date(iso).getTime() < Date.now();
 }
-// Python's round() uses banker's rounding – copy it so mock prices match the backend exactly.
-function pyRound(x) {
-  const r = Math.round(x);
-  if (Math.abs(x % 1) === 0.5 && r % 2 !== 0) return r - 1;
-  return r;
+// Round-half-UP on both sides (CONTRACT 8.5): int(x + 0.5) in Python = Math.floor(x + 0.5) here.
+function roundHalfUp(x) {
+  return Math.floor(x + 0.5);
 }
 function fail(message) {
   throw new Error(message);
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
-// ---------- project ----------
-const project = {
-  id: 1,
-  name: 'Aashray Residency',
-  location: 'Gota, Ahmedabad',
-  possession_date: '2028-06-30T00:00:00Z',
-  towers: ['A', 'B'],
-  floors_per_tower: 8,
-  units_per_floor: 4,
-  built_floors: 5,
-};
+// ---------- projects ----------
+const projects = [
+  {
+    id: 1,
+    name: 'Aashray Residency',
+    location: 'Gota, Ahmedabad',
+    possession_date: '2028-06-30T00:00:00Z',
+    towers: ['A', 'B'],
+    floors_per_tower: 8,
+    units_per_floor: 4,
+    built_floors: 5,
+  },
+];
+function findProject(projectId) {
+  return projects.find((p) => p.id === Number(projectId));
+}
 
 // ---------- units ----------
-const TYPES = {
-  1: { bhk: 2, facing: 'north', near_lift: true },
-  2: { bhk: 2, facing: 'south', near_lift: true },
-  3: { bhk: 1, facing: 'west', near_lift: false },
-  4: { bhk: 3, facing: 'east', near_lift: false },
-};
-const SIZES = {
-  1: { carpet_area: 520, super_area: 730, base_price: 2800000, parking_charge: 150000 },
-  2: { carpet_area: 780, super_area: 1090, base_price: 4500000, parking_charge: 250000 },
-  3: { carpet_area: 1150, super_area: 1600, base_price: 6800000, parking_charge: 350000 },
-};
+const RATES_FLOOR_RISE = 20000;
+const MAINTENANCE_DEPOSIT = 60000;
+// Project 1 seed types, written as ProjectCreate unit_types (position → type).
+const SEED_UNIT_TYPES = [
+  { position: 1, bhk: 2, carpet_area: 780, super_area: 1090, base_price: 4500000, parking_charge: 250000, facing: 'north', near_lift: true },
+  { position: 2, bhk: 2, carpet_area: 780, super_area: 1090, base_price: 4500000, parking_charge: 250000, facing: 'south', near_lift: true },
+  { position: 3, bhk: 1, carpet_area: 520, super_area: 730, base_price: 2800000, parking_charge: 150000, facing: 'west', near_lift: false },
+  { position: 4, bhk: 3, carpet_area: 1150, super_area: 1600, base_price: 6800000, parking_charge: 350000, facing: 'east', near_lift: false },
+];
 const BOOKED_UNIT_NOS = ['A-G04', 'A-103', 'A-302', 'A-404', 'A-501', 'A-703', 'B-G02', 'B-204', 'B-401', 'B-603'];
 
 export function priceBreakdown(u) {
   const agreement = u.base_price + u.floor_rise_charge + u.parking_charge;
-  const gst = pyRound((RATES.gst_percent / 100) * (u.base_price + u.floor_rise_charge));
-  const stamp_duty = pyRound((agreement * RATES.stamp_duty_percent) / 100);
-  const registration_fee = pyRound((agreement * RATES.registration_percent) / 100);
+  const gst = roundHalfUp((RATES.gst_percent / 100) * (u.base_price + u.floor_rise_charge));
+  const stamp_duty = roundHalfUp((agreement * RATES.stamp_duty_percent) / 100);
+  const registration_fee = roundHalfUp((agreement * RATES.registration_percent) / 100);
   const total_price = agreement + gst + stamp_duty + registration_fee + u.maintenance_deposit;
   return {
     base_price: u.base_price,
@@ -65,47 +66,56 @@ export function priceBreakdown(u) {
     registration_fee,
     maintenance_deposit: u.maintenance_deposit,
     total_price,
-    price_per_carpet_sqft: pyRound(total_price / u.carpet_area),
-    price_per_super_sqft: pyRound(total_price / u.super_area),
+    price_per_carpet_sqft: roundHalfUp(total_price / u.carpet_area),
+    price_per_super_sqft: roundHalfUp(total_price / u.super_area),
     rates: { ...RATES },
   };
 }
 
 // Internal rows (like DB rows: include price parts + held_by).
 const units = [];
-(function seedUnits() {
-  let id = 1;
-  for (const tower of project.towers) {
-    for (let floor = 0; floor < project.floors_per_tower; floor++) {
-      for (let position = 1; position <= project.units_per_floor; position++) {
-        const t = TYPES[position];
-        const s = SIZES[t.bhk];
+
+// Same rule as the seed and CONTRACT 8.2: every tower × floor (0..floors-1) × position.
+function generateUnits(p, unitTypes, floorRise, deposit) {
+  let id = Math.max(0, ...units.map((u) => u.id)) + 1;
+  const rows = [];
+  for (const tower of p.towers) {
+    for (let floor = 0; floor < p.floors_per_tower; floor++) {
+      for (let position = 1; position <= p.units_per_floor; position++) {
+        const t = unitTypes.find((x) => x.position === position);
         const unit_no = `${tower}-${floor === 0 ? 'G' : floor}0${position}`;
-        units.push({
+        rows.push({
           id: id++,
-          project_id: 1,
+          project_id: p.id,
           tower,
           floor,
           position,
           unit_no,
           bhk: t.bhk,
-          carpet_area: s.carpet_area,
-          super_area: s.super_area,
-          base_price: s.base_price,
-          floor_rise_charge: floor * 20000,
-          parking_charge: s.parking_charge,
-          maintenance_deposit: 60000,
+          carpet_area: t.carpet_area,
+          super_area: t.super_area,
+          base_price: t.base_price,
+          floor_rise_charge: floor * floorRise,
+          parking_charge: t.parking_charge,
+          maintenance_deposit: deposit,
           facing: t.facing,
-          near_lift: t.near_lift,
+          near_lift: !!t.near_lift,
           has_ramp: floor === 0,
-          senior_friendly: floor <= 2 && t.near_lift,
-          status: BOOKED_UNIT_NOS.includes(unit_no) ? 'booked' : 'available',
+          senior_friendly: floor <= 2 && !!t.near_lift,
+          status: 'available',
           hold_until: null,
           held_by: null,
         });
       }
     }
   }
+  units.push(...rows);
+  return rows;
+}
+
+(function seedUnits() {
+  const rows = generateUnits(projects[0], SEED_UNIT_TYPES, RATES_FLOOR_RISE, MAINTENANCE_DEPOSIT);
+  for (const u of rows) if (BOOKED_UNIT_NOS.includes(u.unit_no)) u.status = 'booked';
 })();
 
 function unitJson(u) {
@@ -150,7 +160,8 @@ const users = [
   { id: 4, name: 'Kavita Desai', email: 'admin@aashray.in', role: 'admin' },
   { id: 5, name: 'Offline Buyer', email: 'offline@aashray.in', role: 'buyer' },
 ];
-const DEMO_PASSWORD = 'demo123'; // test value only (same as backend seed)
+// Demo values only (same as backend seed, CONTRACT 8.6) – one password per role.
+const DEMO_PASSWORDS = { buyer: 'buyer@123', site_engineer: 'engineer@123', admin: 'admin@123' };
 
 function userFromToken(token) {
   const m = /^mock-(\d+)$/.exec(token || '');
@@ -192,7 +203,7 @@ const demands = [];
 (function seedBookings() {
   let id = 1;
   for (const unit_no of BOOKED_UNIT_NOS) {
-    const u = units.find((x) => x.unit_no === unit_no);
+    const u = units.find((x) => x.project_id === 1 && x.unit_no === unit_no);
     const isArjun = unit_no === 'A-302';
     bookings.push({
       id: id++,
@@ -213,7 +224,7 @@ const demands = [];
     id: 1,
     booking_id: arjun.id,
     milestone_id: 2,
-    amount: pyRound((priceBreakdown(unit).total_price * 15) / 100),
+    amount: roundHalfUp((priceBreakdown(unit).total_price * 15) / 100),
     due_date: '2026-11-20T00:00:00Z',
     status: 'paid',
     created_at: '2026-10-21T10:00:00Z',
@@ -279,13 +290,14 @@ function visitJson(v) {
 
 // ======================= Phase 1 =======================
 export function getProject(projectId) {
-  if (Number(projectId) !== project.id) fail('Project not found');
-  return clone(project);
+  const p = findProject(projectId);
+  if (!p) fail('Project not found');
+  return clone(p);
 }
 
-export function getUnits() {
+export function getUnits(projectId = 1) {
   freeExpiredHolds();
-  return units.map(unitJson);
+  return units.filter((u) => u.project_id === Number(projectId)).map(unitJson);
 }
 
 export function getUnit(unitId) {
@@ -296,14 +308,19 @@ export function getUnit(unitId) {
 }
 
 // ======================= Phase 2 =======================
-export function login(email, password) {
+// Role-locked login (CONTRACT 8.6): an account can only log in through its own role's form.
+export function login(email, password, role) {
   if (!email || !password) fail('Email and password are required');
+  if (!role) fail('Choose your role to log in');
+  if (!['buyer', 'site_engineer', 'admin'].includes(role)) fail('role must be buyer, site_engineer or admin');
   const user = users.find((u) => u.email === String(email).trim().toLowerCase());
-  if (!user || password !== DEMO_PASSWORD) fail('Wrong email or password');
+  // Same message for wrong password and wrong role, so nobody can find other roles' accounts.
+  if (!user || user.role !== role || password !== DEMO_PASSWORDS[user.role]) fail('Wrong email, password or role');
   return { token: `mock-${user.id}`, user: { ...user } };
 }
 
 export function getMe(token) {
+  if (token === 'mock-expired') fail('Your session has expired. Please log in again');
   const user = userFromToken(token);
   if (!user) fail('Please log in');
   return { ...user };
@@ -320,8 +337,10 @@ function runSearch(filters = {}) {
     fail('max_price must be more than min_price');
   }
   freeExpiredHolds();
+  const projectId = has('project_id') ? Number(f.project_id) : 1;
   const ids = units
     .filter((u) => {
+      if (u.project_id !== projectId) return false;
       const total = priceBreakdown(u).total_price;
       if (has('bhk') && u.bhk !== Number(f.bhk)) return false;
       if (has('min_price') && total < Number(f.min_price)) return false;
@@ -339,6 +358,61 @@ function runSearch(filters = {}) {
 
 export function searchUnits(filters) {
   return runSearch(filters);
+}
+
+export function getProjects() {
+  return [...projects].sort((a, b) => a.id - b.id).map(clone);
+}
+
+// POST /api/projects (admin) – same checks + texts as CONTRACT 8.2. All-or-nothing like one transaction.
+export function createProject(token, data = {}) {
+  requireRole(token, ['admin']);
+  const d = data || {};
+  const name = String(d.name ?? '').trim();
+  const location = String(d.location ?? '').trim();
+  if (!name) fail('name is required');
+  if (!location) fail('location is required');
+  const towers = Array.isArray(d.towers) ? d.towers.map((t) => String(t ?? '').trim()) : [];
+  if (towers.length < 1 || towers.length > 4 || towers.some((t) => !t)) fail('towers must have 1 to 4 names');
+  const floors = Number(d.floors_per_tower);
+  if (!Number.isInteger(floors) || floors < 1 || floors > 20) fail('floors_per_tower must be 1 to 20');
+  const upf = Number(d.units_per_floor);
+  if (!Number.isInteger(upf) || upf < 1 || upf > 4) fail('units_per_floor must be 1 to 4');
+  const types = Array.isArray(d.unit_types) ? d.unit_types : [];
+  const positions = types.map((t) => Number(t && t.position)).sort((a, b) => a - b);
+  if (types.length !== upf || positions.some((p, i) => p !== i + 1)) {
+    fail('unit_types must have one entry for each position from 1 to units_per_floor');
+  }
+  for (const t of types) {
+    if (Number(t.carpet_area) > Number(t.super_area)) fail('carpet_area cannot be more than super_area');
+    if (![1, 2, 3].includes(Number(t.bhk))) fail('bhk must be 1, 2 or 3');
+    if (!['north', 'south', 'east', 'west'].includes(t.facing)) fail('facing must be north, south, east or west');
+  }
+  if (projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) fail('A project with this name already exists');
+
+  const p = {
+    id: Math.max(0, ...projects.map((x) => x.id)) + 1,
+    name,
+    location,
+    possession_date: d.possession_date,
+    towers,
+    floors_per_tower: floors,
+    units_per_floor: upf,
+    built_floors: Number(d.built_floors) || 0,
+  };
+  const unitTypes = types.map((t) => ({
+    position: Number(t.position),
+    bhk: Number(t.bhk),
+    carpet_area: Number(t.carpet_area),
+    super_area: Number(t.super_area),
+    base_price: Number(t.base_price),
+    parking_charge: Number(t.parking_charge) || 0,
+    facing: t.facing,
+    near_lift: !!t.near_lift,
+  }));
+  projects.push(p);
+  const rows = generateUnits(p, unitTypes, Number(d.floor_rise_per_floor) || 0, Number(d.maintenance_deposit) || 0);
+  return { project: clone(p), units_created: rows.length };
 }
 
 // ======================= Phase 3 =======================
@@ -471,7 +545,7 @@ export function createPaymentDemand(data = {}) {
     id: Math.max(0, ...demands.map((x) => x.id)) + 1,
     booking_id: b.id,
     milestone_id: m.id,
-    amount: pyRound((total * m.percent_due) / 100),
+    amount: roundHalfUp((total * m.percent_due) / 100),
     due_date: data.due_date,
     status: 'due',
     created_at: nowIso(),

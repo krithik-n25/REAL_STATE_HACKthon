@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { MapPin, CalendarDays } from 'lucide-react';
 import { getProject, getUnits } from '../api/api.js';
@@ -8,12 +9,18 @@ import Legend from '../components/Legend.jsx';
 import FlatPanel from '../components/FlatPanel.jsx';
 import FlatTypes from '../components/FlatTypes.jsx';
 import Tower3D from '../components/tower/Tower3D.jsx';
+import ProjectPicker from '../components/ProjectPicker.jsx';
+import FilterBar from '../components/FilterBar.jsx';
 
-const PROJECT_ID = 1;
+const DEFAULT_PROJECT_ID = 1;
 const POLL_MS = 4000;
 
 export default function TowerPage() {
+  // Selected building lives in the URL (?project=2), so Add Building can link straight to it.
+  const [params, setParams] = useSearchParams();
+  const projectId = Number(params.get('project')) || DEFAULT_PROJECT_ID;
   const [project, setProject] = useState(null);
+  const [highlightIds, setHighlightIds] = useState(null);
   const [units, setUnits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -28,12 +35,18 @@ export default function TowerPage() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // First load: project + units.
+  const pickProject = useCallback((id) => {
+    setParams(id === DEFAULT_PROJECT_ID ? {} : { project: String(id) }, { preventScrollReset: true });
+  }, [setParams]);
+
+  // Load project + units (again when the building changes).
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError('');
-    Promise.all([getProject(PROJECT_ID), getUnits()])
+    setSelectedId(null);
+    setHighlightIds(null);
+    Promise.all([getProject(projectId), getUnits(projectId)])
       .then(([p, u]) => {
         if (cancelled) return;
         setProject(p);
@@ -42,16 +55,19 @@ export default function TowerPage() {
       .catch((e) => { if (!cancelled) setError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [attempt]);
+  }, [attempt, projectId]);
 
   // Live tower: poll every 4 s so bookings in other tabs show up without a refresh.
   useEffect(() => {
     if (loading || error) return undefined;
+    let alive = true;
     const id = setInterval(() => {
-      getUnits().then(setUnits).catch(() => { /* keep showing the last good data */ });
+      getUnits(projectId)
+        .then((u) => { if (alive) setUnits(u); })
+        .catch(() => { /* keep showing the last good data */ });
     }, POLL_MS);
-    return () => clearInterval(id);
-  }, [loading, error]);
+    return () => { alive = false; clearInterval(id); };
+  }, [loading, error, projectId]);
 
   const counts = useMemo(() => {
     const c = { available: 0, on_hold: 0, booked: 0 };
@@ -78,22 +94,32 @@ export default function TowerPage() {
 
         <div className={`explore-grid ${selectedId ? 'has-panel' : ''}`}>
           <aside className="explore-sidebar">
-            {project && (
-              <div className="card project-card">
-                <p className="eyebrow">Project</p>
-                <h3 className="project-name">{project.name}</h3>
-                <p className="project-meta"><MapPin size={15} /> {project.location}</p>
-                <p className="project-meta"><CalendarDays size={15} /> Possession {formatDate(project.possession_date)}</p>
-                <p className="project-meta muted small">{project.towers.length} towers · {project.floors_per_tower} floors · {project.units_per_floor} flats per floor</p>
-              </div>
-            )}
+            <div className="card project-card">
+              <ProjectPicker value={projectId} onChange={pickProject} />
+              {project && project.id === projectId && (
+                <>
+                  <p className="eyebrow">Project</p>
+                  <h3 className="project-name">{project.name}</h3>
+                  <p className="project-meta"><MapPin size={15} /> {project.location}</p>
+                  <p className="project-meta"><CalendarDays size={15} /> Possession {formatDate(project.possession_date)}</p>
+                  <p className="project-meta muted small">
+                    {plural(project.towers.length, 'tower')} · {plural(project.floors_per_tower, 'floor')} · {plural(project.units_per_floor, 'flat')} per floor
+                  </p>
+                </>
+              )}
+            </div>
             <div className="card">
               <p className="eyebrow">Live status</p>
               <Legend counts={counts} />
               <p className="muted small live-note"><span className="live-pulse" /> Updates every 4 seconds</p>
             </div>
-            {/* Phase 2: FilterBar goes here */}
-            <div className="filters-slot" />
+            <div className="filters-slot">
+              <FilterBar
+                projectId={projectId}
+                floorsPerTower={project && project.id === projectId ? project.floors_per_tower : 8}
+                onResult={setHighlightIds}
+              />
+            </div>
           </aside>
 
           <div className="explore-stage">
@@ -119,8 +145,9 @@ export default function TowerPage() {
                 units={units}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
-                highlightIds={null}
+                highlightIds={highlightIds}
                 builtFloors={project ? project.built_floors : null}
+                project={project && project.id === projectId ? project : null}
               />
             )}
           </div>
@@ -142,7 +169,11 @@ export default function TowerPage() {
         </div>
       </section>
 
-      {!loading && !error && <FlatTypes units={units} />}
+      {!loading && !error && <FlatTypes key={projectId} units={units} />}
     </>
   );
+}
+
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
