@@ -7,6 +7,7 @@ from app.config import DB_PATH, SEED_PHOTO_DIR, UPLOAD_DIR
 from app.db import get_conn, now_iso
 from app.pricing import round_half_up, total_price
 from app.security import hash_password
+from app.standard_milestones import STANDARD_MILESTONES
 from app.unit_factory import build_units, insert_units
 
 # Demo values only, one password per role
@@ -34,14 +35,7 @@ UNIT_TYPES = [
 
 BOOKED = ["A-G04", "A-103", "A-302", "A-404", "A-501", "A-703", "B-G02", "B-204", "B-401", "B-603"]
 
-MILESTONES = [  # (name, percent_due, done)
-    ("Booking & agreement", 10, True),
-    ("Foundation complete", 15, True),
-    ("5th slab complete", 15, False),
-    ("Top slab complete", 20, False),
-    ("Finishing & plaster", 25, False),
-    ("Possession", 15, False),
-]
+DONE_MILESTONES = 2  # the first two already have a proof photo
 
 
 def seed_users(conn):
@@ -105,7 +99,8 @@ def seed_milestones(conn):
         photos = sorted(
             p for p in SEED_PHOTO_DIR.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png")
         )
-    for seq, (name, percent, done) in enumerate(MILESTONES, start=1):
+    for seq, (name, percent) in enumerate(STANDARD_MILESTONES, start=1):
+        done = seq <= DONE_MILESTONES
         proof = (proof_photo(seq, name, photos), ENGINEER, now_iso()) if done else (None, None, None)
         conn.execute(
             "INSERT INTO milestones (project_id, seq, name, percent_due, status, proof_url, "
@@ -142,7 +137,7 @@ def seed():
         conn.execute("COMMIT")
     finally:
         conn.close()
-    print(f"Seeded 64 units ({len(BOOKED)} booked), {len(USERS)} users, {len(MILESTONES)} milestones")
+    print(f"Seeded 64 units ({len(BOOKED)} booked), {len(USERS)} users, {len(STANDARD_MILESTONES)} milestones")
 
 
 if __name__ == "__main__":

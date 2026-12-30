@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from app.db import get_db, parse_iso
 from app.errors import api_error
 from app.security import require_role
+from app.standard_milestones import insert_standard_milestones
 from app.unit_factory import build_units, insert_units
 
 router = APIRouter()
@@ -141,7 +142,7 @@ def create_project(
     conn: sqlite3.Connection = Depends(get_db),
 ):
     p = validate_project(body)
-    # One transaction: the project and all its flats are saved, or nothing is.
+    # One transaction: the project, its flats and its milestones are saved, or nothing is.
     conn.execute("BEGIN IMMEDIATE")
     try:
         names = conn.execute("SELECT name FROM projects").fetchall()
@@ -160,6 +161,7 @@ def create_project(
             p["unit_types"], p["floor_rise_per_floor"], p["maintenance_deposit"],
         )
         insert_units(conn, units)
+        insert_standard_milestones(conn, project_id)
         row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
         conn.execute("COMMIT")
     except BaseException:

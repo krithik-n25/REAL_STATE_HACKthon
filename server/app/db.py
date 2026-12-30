@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from app.config import DB_PATH
@@ -19,6 +20,18 @@ def get_db():
         yield conn
     finally:
         conn.close()
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection):
+    """All or nothing. BEGIN IMMEDIATE takes the write lock first, so two requests can't mix."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
 
 
 def now_iso() -> str:

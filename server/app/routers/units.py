@@ -1,11 +1,14 @@
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from app.db import get_db, now_iso
+from app.config import HOLD_MINUTES
+from app.db import get_db, now_iso, transaction
 from app.errors import api_error
 from app.pricing import price_breakdown, total_price
+from app.security import require_role
 
 router = APIRouter()
 
@@ -51,6 +54,13 @@ def release_expired_holds(conn: sqlite3.Connection) -> None:
         "UPDATE units SET status = 'available', hold_until = NULL, held_by = NULL "
         "WHERE status = 'on_hold' AND hold_until < ?",
         (now_iso(),),
+    )
+
+
+def free_unit(conn: sqlite3.Connection, unit_id: int) -> None:
+    conn.execute(
+        "UPDATE units SET status = 'available', hold_until = NULL, held_by = NULL WHERE id = ?",
+        (unit_id,),
     )
 
 
@@ -107,4 +117,44 @@ def get_unit(unit_id: int, conn: sqlite3.Connection = Depends(get_db)):
     return {"unit": unit_to_json(row), "price_breakdown": price_breakdown(row)}
 
 
-# Phase 3: POST /{unit_id}/hold and DELETE /{unit_id}/hold
+@router.post("/{unit_id}/hold")
+def hold_unit(
+    unit_id: int,
+    user: dict = Depends(require_role("buyer")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    with transaction(conn):
+        release_expired_holds(conn)
+        unit = conn.execute("SELECT * FROM units WHERE id = ?", (unit_id,)).fetchone()
+        if unit is None:
+            api_error(404, "Flat not found")
+        if unit["status"] == "booked":
+            api_error(409, "This flat is already booked")
+        if unit["status"] == "on_hold":
+            if unit["held_by"] != user["id"]:
+                api_error(409, "This flat is on hold by another buyer. Try again in a few minutes")
+            hold_until = unit["hold_until"]  # holding again never extends the time
+        else:
+            end = datetime.now(timezone.utc) + timedelta(minutes=HOLD_MINUTES)
+            hold_until = end.strftime("%Y-%m-%dT%H:%M:%SZ")
+            conn.execute(
+                "UPDATE units SET status = 'on_hold', held_by = ?, hold_until = ? WHERE id = ?",
+                (user["id"], hold_until, unit_id),
+            )
+    return {"unit_id": unit_id, "status": "on_hold", "hold_until": hold_until}
+
+
+@router.delete("/{unit_id}/hold")
+def release_hold(
+    unit_id: int,
+    user: dict = Depends(require_role("buyer")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    with transaction(conn):
+        unit = conn.execute("SELECT * FROM units WHERE id = ?", (unit_id,)).fetchone()
+        if unit is None:
+            api_error(404, "Flat not found")
+        if unit["status"] != "on_hold" or unit["held_by"] != user["id"]:
+            api_error(403, "You do not hold this flat")
+        free_unit(conn, unit_id)
+    return {"unit_id": unit_id, "status": "available", "hold_until": None}
