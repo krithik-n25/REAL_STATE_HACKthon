@@ -529,3 +529,30 @@ round = round-half-UP everywhere (int(x + 0.5)). Example: 803941.5 → 803942.
   | buyer | browse 3D, filters, AI, hold/book flats, own payments | add/edit flats or buildings, upload proof, raise demands, see others' bookings |
   | site_engineer | browse 3D (view only), upload milestone proof | book, add flats/buildings, raise demands, see payments |
   | admin | browse 3D (view only), add buildings/flats, see all bookings, raise demands | book a flat, upload proof (engineer's job) |
+### 8.7 Contract additions – Phase 3 (agreed 30 Dec, 11:20)
+Milestones work per project (needed because admins can add buildings):
+- GET /api/milestones?project_id=2 – optional, default 1.
+- POST /api/projects now also creates the 6 standard milestones for the new project
+  (same names + percent as the seed table, all "pending", no proof).
+- POST /api/payment-demands extra error:
+  400 "This milestone belongs to another project"
+- POST /api/bookings extra error:
+  400 "visit_needs has an unknown value"
+- POST /api/milestones/{id}/proof extra error:
+  400 "Photo must be smaller than 5 MB"
+- POST /api/payment-demands extra error:
+  400 "due_date must be a date like 2027-01-20T00:00:00Z"
+
+New endpoint (admin sees demands of one booking):
+| Method | URL | Role | Success | Errors |
+|---|---|---|---|---|
+| GET | /api/payment-demands?booking_id=12 | A | 200 {"payment_demands": [PaymentDemand, ...]} sorted by milestone seq | 400 "booking_id is required" · 404 "Booking not found" |
+
+api.js additions:
+| Function | Input | Output | Endpoint |
+|---|---|---|---|
+| getMilestones(projectId = 1) | number | Milestone[] | GET /api/milestones?project_id= (changed: optional arg) |
+| getPaymentDemands(bookingId) | number | PaymentDemand[] (data.payment_demands) | GET /api/payment-demands?booking_id= |
+
+Admin booking list item = Booking + "project_id" (so the admin can load that project's milestones):
+{"id": 12, "unit_id": 9, "unit_no": "A-201", "project_id": 1, "buyer_id": 1, ...rest of Booking}
