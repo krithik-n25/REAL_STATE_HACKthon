@@ -13,6 +13,9 @@ SEED_PHOTO_DIR = BASE_DIR / "seed_photos"
 JWT_SECRET = os.getenv("JWT_SECRET", "change-me-aashray")
 AI_API_KEY = os.getenv("AI_API_KEY", "")
 AI_MODEL = os.getenv("AI_MODEL", "")
+# Used when the first key is refused, for example when its limit is reached
+AI_API_KEY_FALLBACK = os.getenv("AI_API_KEY_FALLBACK", "")
+AI_MODEL_FALLBACK = os.getenv("AI_MODEL_FALLBACK", "")
 
 # Demo rates
 GST_PERCENT = 5
