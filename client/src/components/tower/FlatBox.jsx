@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Edges } from '@react-three/drei';
 import { sceneColors } from './sceneColors.js';
@@ -32,6 +32,12 @@ export default function FlatBox({
 
   const opacity = dimmed ? 0.15 : 1;
   const transparent = dimmed;
+
+  // three.js only picks up a change of `transparent` after the material recompiles,
+  // so without this the non-matching flats never fade when a search highlights others.
+  useEffect(() => {
+    group.current?.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+  }, [transparent]);
   const glassEmissive = highlighted ? c.glow : statusColor;
   const glassIntensity = highlighted ? 1.1 : hovered || selected ? 0.95 : 0.42;
   const bodyEmissive = highlighted ? c.glow : c.accent;

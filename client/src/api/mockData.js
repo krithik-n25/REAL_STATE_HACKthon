@@ -642,49 +642,60 @@ function parseQuestion(q) {
   const bhk = /([123])\s*-?\s*bhk/i.exec(q);
   if (bhk) filters.bhk = Number(bhk[1]);
 
-  const money = /(\d+(?:\.\d+)?)\s*(lakh|lakhs|lac|lacs|l\b|લાખ|लाख|crore|cr\b|કરોડ|करोड़)/i.exec(q);
+  const money = /(\d+(?:\.\d+)?)\s*(lakhs?|lacs?|l\b|લાખ|लाख|crores?|cr\b|કરોડ|करोड़)/i.exec(q);
   if (money) {
     const n = Number(money[1]);
     const isCrore = /crore|cr|કરોડ|करोड़/i.test(money[2]);
     const amount = Math.round(n * (isCrore ? 10000000 : 100000));
-    if (/\b(above|over|more than|upar|thi vadhu|se zyada)\b/i.test(q)) filters.min_price = amount;
+    // "under / ni andar / से कम" (and no word at all) = a maximum budget; "above / more than" = a minimum.
+    if (/\b(above|over|more than|upar|thi vadhu|se zyada)\b|से ज़्यादा|से ज्यादा|થી વધુ/i.test(q)) filters.min_price = amount;
     else filters.max_price = amount;
   }
 
-  if (/ground|\bG\b|ગ્રાઉન્ડ|ग्राउंड/i.test(q)) {
+  if (/ground|\bG\b|ગ્રાઉન્ડ|ग्राउंड|भूतल/i.test(q)) {
     filters.floor_min = 0;
     filters.floor_max = 0;
+  } else if (/low floor|lower floor|નીચ|नीचे/i.test(q)) {
+    filters.floor_max = 2;
   }
-  if (/senior|elder|old age|વડીલ|बुजुर्ग/i.test(q)) filters.senior_friendly = true;
+  if (/senior|elder|old age|વડીલ|બુઝુર્ગ|બુજુર્ગ|बुजुर्ग|बुज़ुर्ग/i.test(q)) filters.senior_friendly = true;
   const facing = /\b(north|south|east|west)\b/i.exec(q);
   if (facing) filters.facing = facing[1].toLowerCase();
   return filters;
 }
 
+// Template reply built from the found rows only (CONTRACT 8.8): up to 5 unit_nos with their
+// total price in lakh, then "and N more". The AI never writes prices itself.
+function lakhText(total) {
+  return (Math.round(total / 10000) / 10).toString();
+}
 function aiReply(language, found) {
-  const list = found.slice(0, 5).map((u) => `${u.unit_no} (₹${u.total_price.toLocaleString('en-IN')})`).join(', ');
-  const more = found.length > 5 ? ` +${found.length - 5}` : '';
   if (found.length === 0) {
     return {
-      en: 'Sorry, no flats match that right now. Try a higher budget or another floor.',
-      hi: 'माफ़ कीजिए, अभी कोई फ्लैट नहीं मिला। बजट या फ्लोर बदलकर देखें।',
-      gu: 'માફ કરશો, હમણાં કોઈ ફ્લેટ મળ્યો નથી. બજેટ અથવા ફ્લોર બદલી જુઓ.',
+      en: 'No flats match. Try a bigger budget or another BHK.',
+      hi: 'कोई फ्लैट नहीं मिला। बड़ा बजट या दूसरा BHK आज़माएँ।',
+      gu: 'કોઈ ફ્લેટ મળ્યો નથી. મોટું બજેટ અથવા બીજું BHK અજમાવો.',
     }[language];
   }
+  const word = { en: 'lakh', hi: 'लाख', gu: 'લાખ' }[language];
+  const list = found.slice(0, 5).map((u) => `${u.unit_no} (₹${lakhText(u.total_price)} ${word})`).join(', ');
+  const rest = found.length - 5;
+  const more = rest > 0 ? { en: ` and ${rest} more`, hi: ` और ${rest} और`, gu: ` અને ${rest} વધુ` }[language] : '';
   return {
-    en: `Found ${found.length} flat${found.length > 1 ? 's' : ''} for you: ${list}${more}.`,
-    hi: `आपके लिए ${found.length} फ्लैट मिले: ${list}${more}.`,
-    gu: `તમારા બજેટમાં ${found.length} ફ્લેટ મળ્યા: ${list}${more}.`,
+    en: `Found ${found.length} flat${found.length > 1 ? 's' : ''}: ${list}${more}.`,
+    hi: `${found.length} फ्लैट मिले: ${list}${more}.`,
+    gu: `${found.length} ફ્લેટ મળ્યા: ${list}${more}.`,
   }[language];
 }
 
-export function askAI(question) {
+// POST /api/ai/ask {question, project_id} – keyword parser, same search as the filters.
+export function askAI(question, projectId = 1) {
   const q = (question || '').trim();
   if (!q) fail('question is required');
   if (q.length > 300) fail('question is too long (max 300 characters)');
   const language = detectLanguage(q);
   const filters = parseQuestion(q);
-  const { unit_ids, count } = runSearch(filters);
+  const { unit_ids, count } = runSearch({ ...filters, project_id: Number(projectId) || 1 });
   const found = unit_ids.map((id) => unitJson(findUnit(id)));
   return { question: q, language, filters, unit_ids, count, reply: aiReply(language, found), source: 'fallback' };
 }

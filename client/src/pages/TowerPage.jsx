@@ -11,6 +11,7 @@ import FlatTypes from '../components/FlatTypes.jsx';
 import Tower3D from '../components/tower/Tower3D.jsx';
 import ProjectPicker from '../components/ProjectPicker.jsx';
 import FilterBar from '../components/FilterBar.jsx';
+import AIChatBox from '../components/AIChatBox.jsx';
 
 const DEFAULT_PROJECT_ID = 1;
 const POLL_MS = 4000;
@@ -149,6 +150,10 @@ export default function TowerPage() {
                 builtFloors={project ? project.built_floors : null}
                 project={project && project.id === projectId ? project : null}
               />
+            )}
+            {/* Ask Aashray: its answer glows in 3D. The AI and the FilterBar share highlightIds – the last one to run wins. */}
+            {!loading && !error && (
+              <AIChatBox projectId={projectId} units={units} onHighlight={setHighlightIds} onSelectUnit={setSelectedId} />
             )}
           </div>
 
