@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { RotateCcw, Move3d } from 'lucide-react';
 import FlatBox, { FLAT } from './FlatBox.jsx';
 import { sceneColors } from './sceneColors.js';
+import { isUnbuilt, shownStatus } from '../../utils/format.js';
 import { LabelLayer, LabelProjector, useLabelRefs } from './ScreenLabels.jsx';
 import '../../styles/phase4.css';
 
@@ -16,15 +17,27 @@ const FLOOR_H = FLAT.h + SLAB;          // one storey
 const PLINTH = 0.3;
 const TOWER_GAP = 6;
 
-// Footprint of one floor for 1–4 flats:
-// 1 → single box · 2 → side by side · 3 → 2 front + 1 back · 4 → 2 × 2.
+// Footprint of one floor for 1–8 flats:
+// 1 → single box · 2 → side by side · 3 → 2 front + 1 back · 4 → 2 × 2 · 5–8 → two rows (front row first).
 // Each slot: x/z offset inside the tower + which outer walls get the window (outX) and balcony (outZ).
 const SLOTS = {
   1: { cols: 1, rows: 1, at: { 1: [0, 0, 1, 1] } },
   2: { cols: 2, rows: 1, at: { 1: [-0.5, 0, -1, 1], 2: [0.5, 0, 1, 1] } },
   3: { cols: 2, rows: 2, at: { 1: [-0.5, 0.5, -1, 1], 2: [0.5, 0.5, 1, 1], 3: [0, -0.5, 1, -1] } },
   4: { cols: 2, rows: 2, at: { 1: [-0.5, 0.5, -1, 1], 2: [0.5, 0.5, 1, 1], 3: [-0.5, -0.5, -1, -1], 4: [0.5, -0.5, 1, -1] } },
+  5: twoRows(5), 6: twoRows(6), 7: twoRows(7), 8: twoRows(8),
 };
+function twoRows(count) {
+  const cols = Math.ceil(count / 2);
+  const at = {};
+  for (let i = 0; i < count; i++) {
+    const front = i < cols;
+    const inRow = front ? cols : count - cols;
+    const x = (front ? i : i - cols) - (inRow - 1) / 2;
+    at[i + 1] = [x, front ? 0.5 : -0.5, x < 0 ? -1 : 1, front ? 1 : -1];
+  }
+  return { cols, rows: 2, at };
+}
 
 // Everything the scene needs, from the project's numbers (towers, floors, flats per floor).
 function buildingShape(project, units) {
@@ -40,7 +53,7 @@ function buildingShape(project, units) {
     floors = Math.max(1, ...units.map((u) => u.floor + 1));
     perFloor = Math.max(1, ...units.map((u) => u.position));
   }
-  perFloor = Math.min(4, Math.max(1, perFloor));
+  perFloor = Math.min(8, Math.max(1, perFloor));
   floors = Math.min(20, Math.max(1, floors));
   const slot = SLOTS[perFloor];
   const w = slot.cols * CELL;
@@ -302,7 +315,7 @@ function CameraRig({ controls, view, shapeKey }) {
 export default function Tower3D({ units, selectedId, onSelect, highlightIds = null, builtFloors = null, project = null }) {
   // Ghost floors (CONTRACT 8.8): floor >= built_floors is not built yet → drawn "under construction".
   const built = Number.isInteger(builtFloors) ? builtFloors : null;
-  const isGhost = (u) => built !== null && u.floor >= built;
+  const isGhost = (u) => isUnbuilt(u, built);
   const controls = useRef();
   const labelRefs = useLabelRefs();
   const [hoverId, setHoverId] = useState(null);
@@ -344,7 +357,7 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
         position: [p[0], p[1] + FLAT.h / 2 + 0.5 + (u.id === selectedId ? 0.16 : 0), p[2]],
         content: (
           <div className="tower-tag">
-            <span className={`dot dot--${u.status}`} />
+            <span className={shownStatus(u, built) === 'under_construction' ? 'legend-ghost' : `dot dot--${u.status}`} />
             {u.unit_no}
             {isGhost(u) && <span className="ghost-tag-note">· Under construction</span>}
           </div>

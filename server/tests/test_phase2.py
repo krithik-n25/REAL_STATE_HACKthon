@@ -7,10 +7,14 @@ import pytest
 from app.config import JWT_SECRET
 from app.routers import projects
 
+NEW_ID = 7  # the seed has 6 buildings, so the first one a test adds is number 7
+
 EXPIRED = "Your session has expired. Please log in again"
 
 PROJECT = {
     "name": "Shanti Heights", "location": "Bopal, Ahmedabad",
+    "city": "Ahmedabad", "state": "Gujarat", "locality": "Bopal", "lat": 23.03, "lng": 72.46,
+    "style": "brick_classic", "primary_color": "#B4553A", "secondary_color": "#F2E8DA", "roof_color": "#6B3A2A",
     "possession_date": "2028-12-31T00:00:00Z",
     "towers": ["A", "B", "C"], "floors_per_tower": 10, "units_per_floor": 3,
     "built_floors": 0, "floor_rise_per_floor": 20000, "maintenance_deposit": 60000,
@@ -126,7 +130,7 @@ def test_create_project_roles(client):
     for email in ("riya@aashray.in", "engineer@aashray.in"):
         r = client.post("/api/projects", json=PROJECT, headers=login(client, email))
         assert_error(r, 403, "You are not allowed to do this")
-    assert len(client.get("/api/projects").json()["projects"]) == 1
+    assert len(client.get("/api/projects").json()["projects"]) == 6
 
 
 def test_create_project(client, admin):
@@ -134,11 +138,13 @@ def test_create_project(client, admin):
     assert r.status_code == 201
     project = {k: PROJECT[k] for k in PROJECT if k not in
                ("unit_types", "floor_rise_per_floor", "maintenance_deposit")}
-    assert r.json() == {"project": {"id": 2, **project}, "units_created": 90}
-    assert [p["id"] for p in client.get("/api/projects").json()["projects"]] == [1, 2]
-    assert client.get("/api/projects/2").json() == r.json()["project"]
+    stats = r.json()["project"]["stats"]
+    assert r.json() == {"project": {"id": NEW_ID, "company_id": 1, "photo_url": None, "stats": stats, **project},
+                        "units_created": 90}
+    assert [p["id"] for p in client.get("/api/projects").json()["projects"]] == [1, 2, 3, 4, 5, 6, NEW_ID]
+    assert client.get(f"/api/projects/{NEW_ID}").json() == r.json()["project"]
 
-    units = client.get("/api/units?project_id=2").json()["units"]
+    units = client.get(f"/api/units?project_id={NEW_ID}").json()["units"]
     assert len(units) == 90
     assert units[0]["unit_no"] == "A-G01"
     by_no = {u["unit_no"]: u for u in units}
@@ -160,7 +166,7 @@ def test_create_project_defaults(client, admin):
         del body[key]
     r = client.post("/api/projects", json=body, headers=admin)
     assert r.json()["project"]["built_floors"] == 0
-    unit = next(u for u in client.get("/api/units?project_id=2").json()["units"] if u["unit_no"] == "A-101")
+    unit = next(u for u in client.get(f"/api/units?project_id={NEW_ID}").json()["units"] if u["unit_no"] == "A-101")
     price = client.get(f"/api/units/{unit['id']}").json()["price_breakdown"]
     assert (price["floor_rise_charge"], price["maintenance_deposit"]) == (20000, 60000)
 
@@ -184,7 +190,8 @@ POSITIONS = "unit_types must have one entry for each position from 1 to units_pe
     ({"towers": ["A,B"]}, "tower names can have up to 3 characters and no commas"),
     ({"towers": ["A", "a"]}, "tower names must be different"),
     ({"floors_per_tower": 21}, "floors_per_tower must be 1 to 20"),
-    ({"units_per_floor": 5}, "units_per_floor must be 1 to 4"),
+    ({"units_per_floor": 9}, "units_per_floor must be 1 to 8"),
+    ({"units_per_floor": 0}, "units_per_floor must be 1 to 8"),
     ({"units_per_floor": 2}, POSITIONS),
     ({"unit_types": None}, POSITIONS),
     ({"built_floors": 11}, "built_floors must be 0 to floors_per_tower"),
@@ -223,8 +230,8 @@ def test_failed_create_saves_nothing(client, admin, monkeypatch):
     monkeypatch.setattr(projects, "insert_units", crash_after_insert)
     r = client.post("/api/projects", json=PROJECT, headers=admin)
     assert_error(r, 500, "Something went wrong on the server")
-    assert len(client.get("/api/projects").json()["projects"]) == 1
-    assert client.get("/api/units?project_id=2").json() == {"units": []}
+    assert len(client.get("/api/projects").json()["projects"]) == 6
+    assert client.get(f"/api/units?project_id={NEW_ID}").json() == {"units": []}
 
 
 # ---------- Search ----------
@@ -258,7 +265,7 @@ def test_search_matches_the_unit_list(client):
 
 def test_search_project_id(client, admin):
     client.post("/api/projects", json=PROJECT, headers=admin)
-    ids = search(client, project_id=2, bhk=1)
+    ids = search(client, project_id=NEW_ID, bhk=1)
     assert len(ids) == 30 and min(ids) > 64
     assert search(client, project_id=99) == []
 

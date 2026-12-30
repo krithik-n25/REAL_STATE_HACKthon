@@ -10,6 +10,18 @@ CREATE TABLE users (
   created_at    TEXT NOT NULL
 );
 
+-- Phase 5-A: Aashray is one company with many buildings
+CREATE TABLE companies (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  name         TEXT NOT NULL,
+  tagline      TEXT,
+  about        TEXT,
+  headquarters TEXT,
+  logo_url     TEXT,
+  founded_year INTEGER,
+  created_at   TEXT NOT NULL
+);
+
 -- Phase 1
 CREATE TABLE projects (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -19,7 +31,31 @@ CREATE TABLE projects (
   towers           TEXT NOT NULL,          -- "A,B"
   floors_per_tower INTEGER NOT NULL CHECK (floors_per_tower > 0),
   units_per_floor  INTEGER NOT NULL CHECK (units_per_floor > 0),
-  built_floors     INTEGER NOT NULL DEFAULT 0   -- used by ghosted floors (Phase 4 NICE)
+  built_floors     INTEGER NOT NULL DEFAULT 0,  -- used by ghosted floors (Phase 4 NICE)
+  -- Phase 5-A: where the building is and how its 3D looks
+  company_id       INTEGER NOT NULL DEFAULT 1 REFERENCES companies(id),
+  city             TEXT NOT NULL DEFAULT '',
+  state            TEXT NOT NULL DEFAULT '',
+  locality         TEXT NOT NULL DEFAULT '',
+  lat              REAL,
+  lng              REAL,
+  style            TEXT NOT NULL DEFAULT 'courtyard'
+                   CHECK (style IN ('courtyard','modern_glass','brick_classic','slim_tower')),
+  primary_color    TEXT NOT NULL DEFAULT '#F3E6D3',   -- walls
+  secondary_color  TEXT NOT NULL DEFAULT '#8B5E3C',   -- trims / balconies
+  roof_color       TEXT NOT NULL DEFAULT '#B5543A',
+  photo_url        TEXT
+);
+
+-- Phase 5-A: the builder's room list, one per BHK in each building
+CREATE TABLE floor_plans (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  bhk        INTEGER NOT NULL CHECK (bhk IN (1,2,3)),
+  image_url  TEXT,
+  rooms      TEXT NOT NULL DEFAULT '[]',   -- JSON: [{"name":"Living","length_ft":16,"width_ft":12}, ...]
+  created_at TEXT NOT NULL,
+  UNIQUE (project_id, bhk)
 );
 
 -- Phase 1 (status/hold used in Phase 3)
@@ -28,7 +64,7 @@ CREATE TABLE units (
   project_id          INTEGER NOT NULL REFERENCES projects(id),
   tower               TEXT NOT NULL,
   floor               INTEGER NOT NULL CHECK (floor >= 0),   -- 0 = ground
-  position            INTEGER NOT NULL CHECK (position BETWEEN 1 AND 4),
+  position            INTEGER NOT NULL CHECK (position BETWEEN 1 AND 8),
   unit_no             TEXT NOT NULL,                         -- "A-G01", "A-201"
   bhk                 INTEGER NOT NULL CHECK (bhk IN (1,2,3)),
   carpet_area         INTEGER NOT NULL CHECK (carpet_area > 0),   -- sq ft

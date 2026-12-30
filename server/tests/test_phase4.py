@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app import ai_service
-from tests.test_phase2 import PROJECT, assert_error, login
+from tests.test_phase2 import NEW_ID, PROJECT, assert_error, login
 
 KEY = "test-key-that-must-stay-secret"
 NOT_ALLOWED = "You are not allowed to do this"
@@ -169,8 +169,8 @@ def test_question_errors(client):
 
 def test_ask_about_another_project(client, admin):
     client.post("/api/projects", json=PROJECT, headers=admin)
-    data = ask(client, "1 bhk", project_id=2)
-    assert data["filters"]["project_id"] == 2
+    data = ask(client, "1 bhk", project_id=NEW_ID)
+    assert data["filters"]["project_id"] == NEW_ID
     assert data["count"] == 30 and min(data["unit_ids"]) > 64
 
 
@@ -409,12 +409,14 @@ def test_summary(client, riya, engineer, admin, db):
 
     paid = db.execute("SELECT amount FROM payment_demands").fetchone()["amount"]
     collected = 200000 + 9 * 100000 + paid
-    fresh = {"total_units": 64, "available_units": 54, "on_hold_units": 0, "booked_units": 10,
+    # 5 of 8 floors are built: 24 flats are not, and 3 of those are already booked.
+    fresh = {"total_units": 64, "available_units": 33, "under_construction_units": 21,
+             "on_hold_units": 0, "booked_units": 10,
              "total_collected": collected, "total_pending": 0, "pending_proofs": 4}
     assert summary() == fresh
 
     client.post("/api/units/9/hold", headers=riya)
-    assert summary() == {**fresh, "available_units": 53, "on_hold_units": 1}
+    assert summary() == {**fresh, "available_units": 32, "on_hold_units": 1}
     db.execute("UPDATE units SET hold_until = '2020-01-01T00:00:00Z' WHERE id = 9")
     assert summary() == fresh  # expired holds are freed first
 
@@ -425,10 +427,22 @@ def test_summary(client, riya, engineer, admin, db):
     assert summary()["total_pending"] == 1500
 
     client.post("/api/projects", json=PROJECT, headers=admin)
-    assert summary("?project_id=2") == {
-        "total_units": 90, "available_units": 90, "on_hold_units": 0, "booked_units": 0,
+    assert summary(f"?project_id={NEW_ID}") == {
+        "total_units": 90, "available_units": 0, "under_construction_units": 90,
+        "on_hold_units": 0, "booked_units": 0,
         "total_collected": 0, "total_pending": 0, "pending_proofs": 6}
     assert summary("?project_id=1")["total_units"] == 64
 
     for who in (riya, engineer):
         assert_error(client.get("/api/admin/summary", headers=who), 403, NOT_ALLOWED)
+
+
+def test_summary_counts_unbuilt_floors_as_under_construction(client, admin):
+    """3 of 8 floors built, 2 towers, 4 flats per floor: 24 ready and 40 still being built."""
+    types = [{"position": p, "bhk": 2, "carpet_area": 780, "super_area": 1090, "base_price": 4500000,
+              "parking_charge": 0, "facing": "north", "near_lift": True} for p in (1, 2, 3, 4)]
+    body = {**PROJECT, "towers": ["A", "B"], "floors_per_tower": 8, "units_per_floor": 4,
+            "built_floors": 3, "unit_types": types}
+    assert client.post("/api/projects", json=body, headers=admin).status_code == 201
+    data = client.get(f"/api/admin/summary?project_id={NEW_ID}", headers=admin).json()
+    assert (data["total_units"], data["available_units"], data["under_construction_units"]) == (64, 24, 40)

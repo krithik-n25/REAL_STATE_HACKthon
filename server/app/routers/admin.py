@@ -21,6 +21,8 @@ def summary(
         return conn.execute(sql, (project_id,)).fetchone()[0]
 
     units = "SELECT COUNT(*) FROM units WHERE project_id = ?"
+    # Floor 0 is the first built floor, so 3 built floors = floors 0, 1 and 2.
+    built = "(SELECT built_floors FROM projects p WHERE p.id = units.project_id)"
     demands = (
         "SELECT COALESCE(SUM(d.amount), 0) FROM payment_demands d "
         "JOIN bookings b ON b.id = d.booking_id JOIN units u ON u.id = b.unit_id "
@@ -32,7 +34,12 @@ def summary(
     )
     return {
         "total_units": number(units),
-        "available_units": number(units + " AND status = 'available'"),
+        "available_units": number(
+            units + f" AND status = 'available' AND floor < {built}"
+        ),
+        "under_construction_units": number(
+            units + f" AND status = 'available' AND floor >= {built}"
+        ),
         "on_hold_units": number(units + " AND status = 'on_hold'"),
         "booked_units": number(units + " AND status = 'booked'"),
         "total_collected": tokens + number(demands + "'paid'"),

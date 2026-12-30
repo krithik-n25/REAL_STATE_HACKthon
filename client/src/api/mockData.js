@@ -2,6 +2,8 @@
 // Every function returns the EXACT contract shape, or throws new Error("<contract error text>").
 // All mutable state lives in module-level variables, so the UI updates during a session.
 
+import { shownStatus } from '../utils/format.js';
+
 const HOLD_MINUTES = 15;
 const VISIT_NEEDS = ['wheelchair', 'pickup', 'gujarati_speaker', 'senior_assistance'];
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -743,13 +745,15 @@ export function getAdminSummary(projectId = 1) {
   freeExpiredHolds();
   const pid = Number(projectId) || 1;
   const pUnits = units.filter((u) => u.project_id === pid);
+  const builtFloors = findProject(pid)?.built_floors ?? null;
   const unitIds = new Set(pUnits.map((u) => u.id));
   const confirmed = bookings.filter((b) => b.status === 'confirmed' && unitIds.has(b.unit_id));
   const confirmedIds = new Set(confirmed.map((b) => b.id));
   const ds = demands.filter((d) => confirmedIds.has(d.booking_id)).map(demandJson);
   return {
     total_units: pUnits.length,
-    available_units: pUnits.filter((u) => u.status === 'available').length,
+    available_units: pUnits.filter((u) => shownStatus(u, builtFloors) === 'available').length,
+    under_construction_units: pUnits.filter((u) => shownStatus(u, builtFloors) === 'under_construction').length,
     on_hold_units: pUnits.filter((u) => u.status === 'on_hold').length,
     booked_units: pUnits.filter((u) => u.status === 'booked').length,
     total_collected: confirmed.reduce((s, b) => s + b.token_amount, 0)

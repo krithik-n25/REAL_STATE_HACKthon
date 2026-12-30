@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { MapPin, CalendarDays, Hammer } from 'lucide-react';
 import { getProject, getUnits } from '../api/api.js';
-import { formatDate } from '../utils/format.js';
+import { formatDate, shownStatus } from '../utils/format.js';
 import Hero from '../components/Hero.jsx';
 import Legend from '../components/Legend.jsx';
 import FlatPanel from '../components/FlatPanel.jsx';
@@ -70,11 +70,12 @@ export default function TowerPage() {
     return () => { alive = false; clearInterval(id); };
   }, [loading, error, projectId]);
 
+  const builtFloors = project ? project.built_floors : null;
   const counts = useMemo(() => {
-    const c = { available: 0, on_hold: 0, booked: 0 };
-    for (const u of units) c[u.status] = (c[u.status] || 0) + 1;
+    const c = { available: 0, on_hold: 0, booked: 0, under_construction: 0 };
+    for (const u of units) c[shownStatus(u, builtFloors)] += 1;
     return c;
-  }, [units]);
+  }, [units, builtFloors]);
 
   const selectedUnit = units.find((u) => u.id === selectedId) || null;
   const closePanel = useCallback(() => setSelectedId(null), []);
@@ -89,7 +90,7 @@ export default function TowerPage() {
             Live <em>Tower</em>
           </motion.h2>
           <p className="section-lead">
-            Every flat, live. Green is free, amber is being held for 15 minutes, red is sold. Tap a flat to see its real area, true price and floor plan.
+            Every flat, live. Green is free, amber is being held for 15 minutes, red is sold, see-through is still being built. Tap a flat to see its real area, true price and floor plan.
           </p>
         </div>
 
@@ -148,7 +149,7 @@ export default function TowerPage() {
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 highlightIds={highlightIds}
-                builtFloors={project ? project.built_floors : null}
+                builtFloors={builtFloors}
                 project={project && project.id === projectId ? project : null}
               />
             )}
@@ -168,14 +169,14 @@ export default function TowerPage() {
                 exit={isMobile ? { y: '100%' } : { x: 60, opacity: 0 }}
                 transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
               >
-                <FlatPanel unitId={selectedId} liveStatus={selectedUnit?.status} onClose={closePanel} />
+                <FlatPanel unitId={selectedId} liveStatus={selectedUnit?.status} builtFloors={builtFloors} onClose={closePanel} />
               </motion.aside>
             )}
           </AnimatePresence>
         </div>
       </section>
 
-      {!loading && !error && <FlatTypes key={projectId} units={units} />}
+      {!loading && !error && <FlatTypes key={projectId} units={units} builtFloors={builtFloors} />}
     </>
   );
 }

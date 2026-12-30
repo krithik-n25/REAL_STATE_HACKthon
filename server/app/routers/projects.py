@@ -1,20 +1,28 @@
+import re
 import sqlite3
 from datetime import timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
 from pydantic import BaseModel, Field
 
 from app.db import get_db, parse_iso
 from app.errors import api_error
+from app.photos import read_photo, save_photo
+from app.pricing import total_price
+from app.routers.units import release_expired_holds
 from app.security import require_role
 from app.standard_milestones import insert_standard_milestones
-from app.unit_factory import build_units, insert_units
+from app.unit_factory import build_units, insert_project, insert_units
 
 router = APIRouter()
 
 # Upper limit keeps numbers inside what SQLite can store.
 Number = Annotated[int, Field(le=1_000_000_000_000)]
+
+STYLES = ("courtyard", "modern_glass", "brick_classic", "slim_tower")
+COLOURS = ("primary_color", "secondary_color", "roof_color")
+LAT_RANGE, LNG_RANGE = (6, 37), (68, 98)  # India
 
 
 # Every field is optional so a missing one gives OUR error text.
@@ -29,21 +37,90 @@ class UnitType(BaseModel):
     near_lift: bool | None = None
 
 
-class ProjectCreate(BaseModel):
+class ProjectLook(BaseModel):
+    """What an admin can change later: PATCH /api/projects/{id}"""
+
+    style: str | None = None
+    primary_color: str | None = None
+    secondary_color: str | None = None
+    roof_color: str | None = None
+    built_floors: int | None = None
+
+
+class ProjectCreate(ProjectLook):
     name: str | None = None
     location: str | None = None
+    city: str | None = None
+    state: str | None = None
+    locality: str | None = None
+    lat: float | None = None
+    lng: float | None = None
     possession_date: str | None = None
     towers: list[str] | None = None
     floors_per_tower: int | None = None
     units_per_floor: int | None = None
-    built_floors: int | None = None
     floor_rise_per_floor: Number | None = None
     maintenance_deposit: Number | None = None
     unit_types: list[UnitType] | None = None
 
 
-def project_to_json(row) -> dict:
-    return {**dict(row), "towers": row["towers"].split(",")}
+def projects_to_json(conn: sqlite3.Connection, rows) -> list[dict]:
+    """Project rows -> JSON, each with live stats counted from its flats."""
+    release_expired_holds(conn)
+    result = []
+    for row in rows:
+        units = conn.execute("SELECT * FROM units WHERE project_id = ?", (row["id"],)).fetchall()
+        free = [u for u in units if u["status"] == "available"]
+        stats = {
+            "total_units": len(units),
+            # A free flat on an unbuilt floor is "under construction", not "available" (CONTRACT 8.8).
+            "available_units": sum(u["floor"] < row["built_floors"] for u in free),
+            "starting_price": min((total_price(u) for u in free), default=None),
+        }
+        result.append({**dict(row), "towers": row["towers"].split(","), "stats": stats})
+    return result
+
+
+def load_project(conn: sqlite3.Connection, project_id: int) -> dict:
+    rows = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchall()
+    if not rows:
+        api_error(404, "Project not found")
+    return projects_to_json(conn, rows)[0]
+
+
+def clean_look(body: ProjectLook, floors: int) -> dict:
+    """The look fields that were sent, checked. Used by create and by PATCH."""
+    look = body.model_dump(include=set(ProjectLook.model_fields), exclude_none=True)
+    if look.get("style", STYLES[0]) not in STYLES:
+        api_error(400, "style must be courtyard, modern_glass, brick_classic or slim_tower")
+    for key in COLOURS:
+        if key in look:
+            if not re.fullmatch(r"#[0-9A-Fa-f]{6}", look[key]):
+                api_error(400, "Colours must be hex like #A1B2C3")
+            look[key] = look[key].upper()
+    if not 0 <= look.get("built_floors", 0) <= floors:
+        api_error(400, "built_floors must be 0 to floors_per_tower")
+    return look
+
+
+def clean_location(body: ProjectCreate) -> dict:
+    city = (body.city or "").strip()
+    if not city:
+        api_error(400, "city is required")
+    lat, lng = body.lat, body.lng
+    if (
+        lat is None or lng is None
+        or not LAT_RANGE[0] <= lat <= LAT_RANGE[1]
+        or not LNG_RANGE[0] <= lng <= LNG_RANGE[1]
+    ):
+        api_error(400, "Pick the building location on the map")
+    return {
+        "city": city,
+        "state": (body.state or "").strip(),
+        "locality": (body.locality or "").strip(),
+        "lat": lat,
+        "lng": lng,
+    }
 
 
 def clean_date(value: str | None) -> str:
@@ -81,6 +158,7 @@ def validate_project(body: ProjectCreate) -> dict:
     location = (body.location or "").strip()
     if not location:
         api_error(400, "location is required")
+    place = clean_location(body)
     possession_date = clean_date(body.possession_date)
 
     towers = [t.strip() for t in body.towers or []]
@@ -96,8 +174,8 @@ def validate_project(body: ProjectCreate) -> dict:
     if floors is None or not 1 <= floors <= 20:
         api_error(400, "floors_per_tower must be 1 to 20")
     per_floor = body.units_per_floor
-    if per_floor is None or not 1 <= per_floor <= 4:
-        api_error(400, "units_per_floor must be 1 to 4")
+    if per_floor is None or not 1 <= per_floor <= 8:
+        api_error(400, "units_per_floor must be 1 to 8")
 
     types = body.unit_types or []
     positions = [t.position for t in types]
@@ -105,9 +183,7 @@ def validate_project(body: ProjectCreate) -> dict:
         api_error(400, "unit_types must have one entry for each position from 1 to units_per_floor")
     unit_types = [check_unit_type(t) for t in types]
 
-    built_floors = 0 if body.built_floors is None else body.built_floors
-    if not 0 <= built_floors <= floors:
-        api_error(400, "built_floors must be 0 to floors_per_tower")
+    look = clean_look(body, floors)
     floor_rise = 20_000 if body.floor_rise_per_floor is None else body.floor_rise_per_floor
     if floor_rise < 0:
         api_error(400, "floor_rise_per_floor cannot be negative")
@@ -116,13 +192,17 @@ def validate_project(body: ProjectCreate) -> dict:
         api_error(400, "maintenance_deposit cannot be negative")
 
     return {
-        "name": name,
-        "location": location,
-        "possession_date": possession_date,
+        "columns": {  # saved as they are; the database fills in what is missing
+            "name": name,
+            "location": location,
+            "possession_date": possession_date,
+            "towers": ",".join(towers),
+            "floors_per_tower": floors,
+            "units_per_floor": per_floor,
+            **place,
+            **look,
+        },
         "towers": towers,
-        "floors_per_tower": floors,
-        "units_per_floor": per_floor,
-        "built_floors": built_floors,
         "unit_types": unit_types,
         "floor_rise_per_floor": floor_rise,
         "maintenance_deposit": maintenance,
@@ -132,7 +212,7 @@ def validate_project(body: ProjectCreate) -> dict:
 @router.get("")
 def list_projects(conn: sqlite3.Connection = Depends(get_db)):
     rows = conn.execute("SELECT * FROM projects ORDER BY id").fetchall()
-    return {"projects": [project_to_json(r) for r in rows]}
+    return {"projects": projects_to_json(conn, rows)}
 
 
 @router.post("", status_code=201)
@@ -142,37 +222,56 @@ def create_project(
     conn: sqlite3.Connection = Depends(get_db),
 ):
     p = validate_project(body)
+    columns = p["columns"]
     # One transaction: the project, its flats and its milestones are saved, or nothing is.
     conn.execute("BEGIN IMMEDIATE")
     try:
         names = conn.execute("SELECT name FROM projects").fetchall()
-        if p["name"].lower() in {r["name"].lower() for r in names}:
+        if columns["name"].lower() in {r["name"].lower() for r in names}:
             api_error(409, "A project with this name already exists")
-        project_id = conn.execute(
-            "INSERT INTO projects (name, location, possession_date, towers, floors_per_tower, "
-            "units_per_floor, built_floors) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                p["name"], p["location"], p["possession_date"], ",".join(p["towers"]),
-                p["floors_per_tower"], p["units_per_floor"], p["built_floors"],
-            ),
-        ).lastrowid
+        project_id = insert_project(conn, columns)
         units = build_units(
-            project_id, p["towers"], p["floors_per_tower"], p["units_per_floor"],
+            project_id, p["towers"], columns["floors_per_tower"], columns["units_per_floor"],
             p["unit_types"], p["floor_rise_per_floor"], p["maintenance_deposit"],
         )
         insert_units(conn, units)
         insert_standard_milestones(conn, project_id)
-        row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
         raise
-    return {"project": project_to_json(row), "units_created": len(units)}
+    return {"project": load_project(conn, project_id), "units_created": len(units)}
 
 
 @router.get("/{project_id}")
 def get_project(project_id: int, conn: sqlite3.Connection = Depends(get_db)):
-    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
-    if row is None:
-        api_error(404, "Project not found")
-    return project_to_json(row)
+    return load_project(conn, project_id)
+
+
+@router.patch("/{project_id}")
+def update_project(
+    project_id: int,
+    body: ProjectLook,
+    user: dict = Depends(require_role("admin")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    look = clean_look(body, load_project(conn, project_id)["floors_per_tower"])
+    if look:
+        # The column names come from ProjectLook, never from the request.
+        changes = ", ".join(f"{key} = :{key}" for key in look)
+        conn.execute(f"UPDATE projects SET {changes} WHERE id = :id", {**look, "id": project_id})
+    return load_project(conn, project_id)
+
+
+@router.post("/{project_id}/photo")
+def upload_project_photo(
+    project_id: int,
+    photo: UploadFile | None = File(None),
+    user: dict = Depends(require_role("admin")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    data, extension = read_photo(photo)
+    load_project(conn, project_id)  # 404 before anything is written
+    url = save_photo(f"p{project_id}", data, extension)
+    conn.execute("UPDATE projects SET photo_url = ? WHERE id = ?", (url, project_id))
+    return load_project(conn, project_id)

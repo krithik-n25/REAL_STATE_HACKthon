@@ -5,10 +5,11 @@ from pathlib import Path
 
 from app.config import DB_PATH, SEED_PHOTO_DIR, UPLOAD_DIR
 from app.db import get_conn, now_iso
+from app.default_floor_plans import insert_default_floor_plans
 from app.pricing import round_half_up, total_price
 from app.security import hash_password
 from app.standard_milestones import STANDARD_MILESTONES
-from app.unit_factory import build_units, insert_units
+from app.unit_factory import build_units, insert_project, insert_units
 
 # Demo values only, one password per role
 PASSWORDS = {"buyer": "buyer@123", "site_engineer": "engineer@123", "admin": "admin@123"}
@@ -22,6 +23,8 @@ USERS = [  # ids 1..5 in this order
     ("Offline Buyer", "offline@aashray.in", "buyer"),
 ]
 
+DONE_MILESTONES = 2  # building 1: the first two already have a proof photo
+
 UNIT_TYPES = [
     {"position": 1, "bhk": 2, "carpet_area": 780, "super_area": 1090, "base_price": 4_500_000,
      "parking_charge": 250_000, "facing": "north", "near_lift": True},
@@ -33,9 +36,117 @@ UNIT_TYPES = [
      "parking_charge": 350_000, "facing": "east", "near_lift": False},
 ]
 
-BOOKED = ["A-G04", "A-103", "A-302", "A-404", "A-501", "A-703", "B-G02", "B-204", "B-401", "B-603"]
 
-DONE_MILESTONES = 2  # the first two already have a proof photo
+def flat(position, bhk, carpet_area, super_area, base_price, parking_charge, facing, near_lift=False):
+    return {"position": position, "bhk": bhk, "carpet_area": carpet_area, "super_area": super_area,
+            "base_price": base_price, "parking_charge": parking_charge, "facing": facing,
+            "near_lift": near_lift}
+
+
+# "columns" are saved in the projects table. done = how many milestones already have proof,
+# chosen to agree with built_floors. Building 1 must never change: the demo uses its numbers.
+PROJECTS = [
+    {
+        "columns": {
+            "name": "Aashray Residency", "location": "Gota, Ahmedabad", "locality": "Gota",
+            "city": "Ahmedabad", "state": "Gujarat", "lat": 23.1036, "lng": 72.5410,
+            "possession_date": "2028-06-30T00:00:00Z", "towers": "A,B", "floors_per_tower": 8,
+            "units_per_floor": 4, "built_floors": 5, "style": "courtyard",
+            "primary_color": "#F3E6D3", "secondary_color": "#8B5E3C", "roof_color": "#B5543A",
+        },
+        "unit_types": UNIT_TYPES, "floor_rise": 20_000, "done": DONE_MILESTONES,
+        "booked": ["A-G04", "A-103", "A-302", "A-404", "A-501", "A-703", "B-G02", "B-204", "B-401", "B-603"],
+    },
+    {
+        "columns": {
+            "name": "Aashray Apartments", "location": "Powai, Mumbai", "locality": "Powai",
+            "city": "Mumbai", "state": "Maharashtra", "lat": 19.1176, "lng": 72.9060,
+            "possession_date": "2027-12-31T00:00:00Z", "towers": "A,B", "floors_per_tower": 14,
+            "units_per_floor": 4, "built_floors": 11, "style": "modern_glass",
+            "primary_color": "#DDE7EE", "secondary_color": "#2F4858", "roof_color": "#3A3F44",
+        },
+        "unit_types": [
+            flat(1, 2, 720, 1040, 8_100_000, 500_000, "west", True),
+            flat(2, 3, 1080, 1540, 12_300_000, 700_000, "east", True),
+            flat(3, 1, 460, 680, 5_100_000, 300_000, "north"),
+            flat(4, 2, 720, 1040, 8_000_000, 500_000, "south"),
+        ],
+        "floor_rise": 45_000, "done": 3,
+        "booked": ["A-102", "A-304", "A-601", "A-902", "B-G01", "B-403", "B-702"],
+    },
+    {
+        "columns": {
+            "name": "Aashray Heights", "location": "Hinjewadi, Pune", "locality": "Hinjewadi",
+            "city": "Pune", "state": "Maharashtra", "lat": 18.5913, "lng": 73.7389,
+            "possession_date": "2027-09-30T00:00:00Z", "towers": "A", "floors_per_tower": 18,
+            "units_per_floor": 4, "built_floors": 18, "style": "slim_tower",
+            "primary_color": "#F4F1EC", "secondary_color": "#4F6D7A", "roof_color": "#C9A66B",
+        },
+        "unit_types": [
+            flat(1, 2, 760, 1070, 5_400_000, 300_000, "east", True),
+            flat(2, 2, 760, 1070, 5_300_000, 300_000, "west", True),
+            flat(3, 3, 1120, 1570, 8_200_000, 400_000, "south"),
+            flat(4, 1, 500, 710, 3_400_000, 200_000, "north"),
+        ],
+        "floor_rise": 25_000, "done": 4,
+        "booked": ["A-G02", "A-301", "A-703", "A-1102", "A-1504"],
+    },
+    {
+        "columns": {
+            "name": "Aashray Greens", "location": "Whitefield, Bengaluru", "locality": "Whitefield",
+            "city": "Bengaluru", "state": "Karnataka", "lat": 12.9698, "lng": 77.7500,
+            "possession_date": "2027-06-30T00:00:00Z", "towers": "A,B,C", "floors_per_tower": 6,
+            "units_per_floor": 4, "built_floors": 6, "style": "brick_classic",
+            "primary_color": "#B4553A", "secondary_color": "#F2E8DA", "roof_color": "#6B3A2A",
+        },
+        "unit_types": [
+            flat(1, 3, 1250, 1720, 9_600_000, 500_000, "east", True),
+            flat(2, 2, 840, 1170, 6_300_000, 350_000, "north", True),
+            flat(3, 2, 840, 1170, 6_300_000, 350_000, "south"),
+            flat(4, 3, 1250, 1720, 9_500_000, 500_000, "west"),
+        ],
+        "floor_rise": 30_000, "done": 4,
+        "booked": ["A-G01", "A-203", "B-102", "B-404", "C-301", "C-502"],
+    },
+    {
+        "columns": {
+            "name": "Aashray Towers", "location": "Gachibowli, Hyderabad", "locality": "Gachibowli",
+            "city": "Hyderabad", "state": "Telangana", "lat": 17.4401, "lng": 78.3489,
+            "possession_date": "2028-03-31T00:00:00Z", "towers": "A,B", "floors_per_tower": 12,
+            "units_per_floor": 6, "built_floors": 9, "style": "modern_glass",
+            "primary_color": "#E6E1D6", "secondary_color": "#1F6F78", "roof_color": "#5B4B3A",
+        },
+        "unit_types": [
+            flat(1, 2, 800, 1120, 5_900_000, 300_000, "east"),
+            flat(2, 1, 530, 750, 3_600_000, 200_000, "south", True),
+            flat(3, 3, 1180, 1640, 8_800_000, 450_000, "west"),
+            flat(4, 2, 800, 1120, 5_800_000, 300_000, "east"),
+            flat(5, 1, 530, 750, 3_600_000, 200_000, "north", True),
+            flat(6, 3, 1180, 1640, 8_900_000, 450_000, "west"),
+        ],
+        "floor_rise": 30_000, "done": 3,
+        "booked": ["A-105", "A-303", "A-706", "B-G04", "B-202", "B-501", "B-803"],
+    },
+    {
+        "columns": {
+            "name": "Aashray Enclave", "location": "Sector 65, Gurugram", "locality": "Sector 65",
+            "city": "Gurugram", "state": "Haryana", "lat": 28.4089, "lng": 77.0727,
+            "possession_date": "2028-09-30T00:00:00Z", "towers": "A,B", "floors_per_tower": 10,
+            "units_per_floor": 4, "built_floors": 7, "style": "courtyard",
+            "primary_color": "#E3C9A8", "secondary_color": "#5A3E2B", "roof_color": "#7A2E2A",
+        },
+        "unit_types": [
+            flat(1, 3, 1220, 1700, 10_900_000, 600_000, "north", True),
+            flat(2, 2, 810, 1140, 7_200_000, 400_000, "east", True),
+            flat(3, 2, 810, 1140, 7_100_000, 400_000, "south"),
+            flat(4, 3, 1220, 1700, 10_800_000, 600_000, "west"),
+        ],
+        "floor_rise": 35_000, "done": 3,
+        "booked": ["A-101", "A-402", "A-603", "B-G04", "B-302"],
+    },
+]
+
+BOOKED = PROJECTS[0]["booked"]
 
 
 def seed_users(conn):
@@ -47,22 +158,35 @@ def seed_users(conn):
         )
 
 
-def seed_project(conn):
+def seed_company(conn):
     conn.execute(
-        "INSERT INTO projects (name, location, possession_date, towers, floors_per_tower, "
-        "units_per_floor, built_floors) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        ("Aashray Residency", "Gota, Ahmedabad", "2028-06-30T00:00:00Z", "A,B", 8, 4, 5),
+        "INSERT INTO companies (name, tagline, about, headquarters, created_at) VALUES (?, ?, ?, ?, ?)",
+        (
+            "Aashray", "A Little help, A better Life",
+            "Aashray builds honest homes across India – real area, true price, proof before payment.",
+            "Ahmedabad, Gujarat", now_iso(),
+        ),
     )
 
 
-def seed_units(conn):
-    insert_units(conn, build_units(1, ["A", "B"], 8, 4, UNIT_TYPES, 20_000, 60_000))
+def seed_project(conn, project: dict, photos: list[Path]):
+    columns = project["columns"]
+    project_id = insert_project(conn, columns)
+    insert_units(conn, build_units(
+        project_id, columns["towers"].split(","), columns["floors_per_tower"],
+        columns["units_per_floor"], project["unit_types"], project["floor_rise"], 60_000,
+    ))
+    seed_bookings(conn, project_id, project["booked"])
+    seed_milestones(conn, project_id, project["done"], photos)
+    insert_default_floor_plans(conn, project_id, project["unit_types"])
 
 
-def seed_bookings(conn):
-    for unit_no in BOOKED:
-        unit_id = conn.execute("SELECT id FROM units WHERE unit_no = ?", (unit_no,)).fetchone()["id"]
-        if unit_no == "A-302":
+def seed_bookings(conn, project_id: int, booked: list[str]):
+    for unit_no in booked:
+        unit_id = conn.execute(
+            "SELECT id FROM units WHERE project_id = ? AND unit_no = ?", (project_id, unit_no)
+        ).fetchone()["id"]
+        if (project_id, unit_no) == (1, "A-302"):
             buyer = (ARJUN, "Arjun Shah", "9824012345", 200_000)
         else:
             buyer = (OFFLINE, "Offline Buyer", "9000000000", 100_000)
@@ -93,26 +217,27 @@ def proof_photo(seq: int, name: str, photos: list[Path]) -> str:
     return f"/uploads/seed/{file_name}"
 
 
-def seed_milestones(conn):
-    photos = []
-    if SEED_PHOTO_DIR.is_dir():
-        photos = sorted(
-            p for p in SEED_PHOTO_DIR.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png")
-        )
+def seed_photos() -> list[Path]:
+    if not SEED_PHOTO_DIR.is_dir():
+        return []
+    return sorted(p for p in SEED_PHOTO_DIR.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
+
+
+def seed_milestones(conn, project_id: int, done_count: int, photos: list[Path]):
     for seq, (name, percent) in enumerate(STANDARD_MILESTONES, start=1):
-        done = seq <= DONE_MILESTONES
+        done = seq <= done_count
         proof = (proof_photo(seq, name, photos), ENGINEER, now_iso()) if done else (None, None, None)
         conn.execute(
             "INSERT INTO milestones (project_id, seq, name, percent_due, status, proof_url, "
-            "completed_by, completed_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
-            (seq, name, percent, "done" if done else "pending", *proof),
+            "completed_by, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (project_id, seq, name, percent, "done" if done else "pending", *proof),
         )
 
 
 def seed_arjun_payment(conn):
     booking = conn.execute("SELECT * FROM bookings WHERE buyer_id = ?", (ARJUN,)).fetchone()
     unit = conn.execute("SELECT * FROM units WHERE id = ?", (booking["unit_id"],)).fetchone()
-    milestone = conn.execute("SELECT * FROM milestones WHERE seq = 2").fetchone()
+    milestone = conn.execute("SELECT * FROM milestones WHERE project_id = 1 AND seq = 2").fetchone()
     amount = round_half_up(total_price(unit) * milestone["percent_due"] / 100)
     conn.execute(
         "INSERT INTO payment_demands (booking_id, milestone_id, amount, due_date, status, "
@@ -129,15 +254,17 @@ def seed():
         conn.executescript((Path(__file__).parent / "schema.sql").read_text(encoding="utf-8"))
         conn.execute("BEGIN")
         seed_users(conn)
-        seed_project(conn)
-        seed_units(conn)
-        seed_bookings(conn)
-        seed_milestones(conn)
+        seed_company(conn)
+        photos = seed_photos()
+        for project in PROJECTS:
+            seed_project(conn, project, photos)
         seed_arjun_payment(conn)
         conn.execute("COMMIT")
+        flats = conn.execute("SELECT COUNT(*) FROM units").fetchone()[0]
+        booked = conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0]
     finally:
         conn.close()
-    print(f"Seeded 64 units ({len(BOOKED)} booked), {len(USERS)} users, {len(STANDARD_MILESTONES)} milestones")
+    print(f"Seeded {len(PROJECTS)} buildings, {flats} flats ({booked} booked), {len(USERS)} users")
 
 
 if __name__ == "__main__":

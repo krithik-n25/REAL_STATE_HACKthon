@@ -1,4 +1,11 @@
-"""Shared flat generation: used by seed.py and POST /api/projects."""
+"""Shared building + flat generation: used by seed.py and POST /api/projects."""
+
+
+def insert_project(conn, columns: dict) -> int:
+    """columns = projects column -> value (names come from our code). Returns the new id."""
+    names = ", ".join(columns)
+    values = ", ".join(f":{name}" for name in columns)
+    return conn.execute(f"INSERT INTO projects ({names}) VALUES ({values})", columns).lastrowid
 
 
 def build_units(

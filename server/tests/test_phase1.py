@@ -50,10 +50,19 @@ def test_unit_detail_matches_contract_example(client):
 def test_project(client):
     r = client.get("/api/projects/1")
     assert r.status_code == 200
-    assert r.json() == {
+    project = r.json()
+    assert (project.pop("company_id"), project.pop("photo_url")) == (1, None)
+    # 33 available: not booked, and on one of the 5 built floors (same as the admin summary).
+    assert project.pop("stats") == {
+        "total_units": 64, "available_units": 33,
+        "starting_price": client.get("/api/units/3").json()["unit"]["total_price"]}
+    assert project == {
         "id": 1, "name": "Aashray Residency", "location": "Gota, Ahmedabad",
         "possession_date": "2028-06-30T00:00:00Z", "towers": ["A", "B"],
         "floors_per_tower": 8, "units_per_floor": 4, "built_floors": 5,
+        "city": "Ahmedabad", "state": "Gujarat", "locality": "Gota", "lat": 23.1036, "lng": 72.541,
+        "style": "courtyard", "primary_color": "#F3E6D3", "secondary_color": "#8B5E3C",
+        "roof_color": "#B5543A",
     }
 
 
@@ -104,7 +113,7 @@ def test_only_expired_holds_are_released(client, db):
 
 
 def test_seed_milestones_photos_and_payment(client, db):
-    rows = db.execute("SELECT * FROM milestones ORDER BY seq").fetchall()
+    rows = db.execute("SELECT * FROM milestones WHERE project_id = 1 ORDER BY seq").fetchall()
     assert [m["percent_due"] for m in rows] == [10, 15, 15, 20, 25, 15]
     assert [m["status"] for m in rows] == ["done", "done"] + ["pending"] * 4
     for m in rows[:2]:

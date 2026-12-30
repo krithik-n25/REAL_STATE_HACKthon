@@ -3,23 +3,24 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
 import FloorPlan2D from './flat/FloorPlan2D.jsx';
 import FlatInterior3D from './flat/FlatInterior3D.jsx';
-import { formatLakh } from '../utils/format.js';
+import { formatLakh, shownStatus } from '../utils/format.js';
 
 // "Flat Types" cards: one per BHK, built from the live unit list (no extra API).
-export default function FlatTypes({ units }) {
+export default function FlatTypes({ units, builtFloors = null }) {
   const [open, setOpen] = useState(null);
   const close = useCallback(() => setOpen(null), []);
 
   const types = useMemo(() => {
     const map = new Map();
     for (const u of units) {
-      const t = map.get(u.bhk) || { bhk: u.bhk, carpet_area: u.carpet_area, super_area: u.super_area, facing: u.facing, from: Infinity, available: 0 };
+      const t = map.get(u.bhk) || { bhk: u.bhk, carpet_area: u.carpet_area, super_area: u.super_area, facing: u.facing, from: Infinity, available: 0, under_construction: 0 };
       t.from = Math.min(t.from, u.total_price);
-      if (u.status === 'available') t.available += 1;
+      const status = shownStatus(u, builtFloors);
+      if (status === 'available' || status === 'under_construction') t[status] += 1;
       map.set(u.bhk, t);
     }
     return [...map.values()].sort((a, b) => a.bhk - b.bhk);
-  }, [units]);
+  }, [units, builtFloors]);
 
   if (types.length === 0) return null;
 
@@ -52,6 +53,7 @@ export default function FlatTypes({ units }) {
                 <span className="chip chip--soft">{t.available} available</span>
               </div>
               <p className="muted small">{t.carpet_area} sq ft carpet · {t.super_area} sq ft advertised</p>
+              {t.under_construction > 0 && <p className="muted small">+ {t.under_construction} under construction</p>}
               <p className="type-card-price">from <strong>{formatLakh(t.from)}</strong> <span className="muted small">all-in</span></p>
               <button type="button" className="link-underline" onClick={() => setOpen(t)}>
                 Walk inside in 3D <ArrowUpRight size={15} />

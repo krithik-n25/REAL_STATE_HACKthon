@@ -9,6 +9,8 @@ from app.routers import (
     ai,
     auth,
     bookings,
+    company,
+    floor_plans,
     health,
     milestones,
     payment_demands,
@@ -33,6 +35,8 @@ app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(projects.router, prefix="/api/projects", tags=["projects"])
+app.include_router(floor_plans.router, prefix="/api/projects", tags=["floor-plans"])
+app.include_router(company.router, prefix="/api/company", tags=["company"])
 app.include_router(units.router, prefix="/api/units", tags=["units"])
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(bookings.router, prefix="/api/bookings", tags=["bookings"])

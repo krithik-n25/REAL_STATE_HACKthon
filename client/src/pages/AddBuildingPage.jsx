@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { ArrowLeft, ArrowUpRight, Building2, Wand2, Layers, Sparkles, ArrowUpDown } from 'lucide-react';
 import { createProject } from '../api/api.js';
 import Tower3D from '../components/tower/Tower3D.jsx';
-import { capitalize, floorLabel } from '../utils/format.js';
+import { capitalize, floorLabel, isUnbuilt } from '../utils/format.js';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 const FACINGS = ['north', 'south', 'east', 'west'];
@@ -30,7 +30,10 @@ const lakhToRupees = (v) => Math.round(num(v) * 100000);
 function validate(b, rows) {
   const e = {};
   if (!b.name.trim()) e.name = 'name is required';
-  if (!b.location.trim()) e.location = 'location is required';
+  if (!b.locality.trim()) e.locality = 'locality is required';
+  if (!b.city.trim()) e.city = 'city is required';
+  if (!(num(b.lat) >= 6 && num(b.lat) <= 37)) e.lat = 'Latitude in India is 6 to 37';
+  if (!(num(b.lng) >= 68 && num(b.lng) <= 98)) e.lng = 'Longitude in India is 68 to 98';
   if (!b.date) e.date = 'possession date is required';
   const names = b.towerNames.slice(0, b.towerCount).map((n) => n.trim());
   if (b.towerCount < 1 || b.towerCount > 4) e.towers = 'towers must have 1 to 4 names';
@@ -78,7 +81,11 @@ export default function AddBuildingPage() {
   const navigate = useNavigate();
   const [b, setB] = useState({
     name: '',
-    location: '',
+    locality: '',
+    city: '',
+    state: '',
+    lat: '',
+    lng: '',
     date: '',
     towerCount: 2,
     towerNames: [...LETTERS],
@@ -143,6 +150,8 @@ export default function AddBuildingPage() {
     return list;
   }, [previewTowers, floorsN, b.perFloor, rows]);
   const total = previewUnits.length;
+  const builtN = num(b.builtFloors); // not a whole number while typing = nothing drawn as unbuilt
+  const unbuiltCount = previewUnits.filter((u) => isUnbuilt(u, builtN)).length;
   const picked = previewUnits.find((u) => u.id === previewId) || null;
 
   async function onSubmit(e) {
@@ -152,7 +161,12 @@ export default function AddBuildingPage() {
     if (hasErrors) return;
     const body = {
       name: b.name.trim(),
-      location: b.location.trim(),
+      location: `${b.locality.trim()}, ${b.city.trim()}`,
+      locality: b.locality.trim(),
+      city: b.city.trim(),
+      state: b.state.trim(),
+      lat: num(b.lat),
+      lng: num(b.lng),
       possession_date: `${b.date}T00:00:00Z`,
       towers: b.towerNames.slice(0, b.towerCount).map((n) => n.trim()),
       floors_per_tower: num(b.floors),
@@ -214,8 +228,20 @@ export default function AddBuildingPage() {
               <Field label="Project name" error={show('name')} wide>
                 <input className="input input--box" placeholder="Shanti Heights" value={b.name} onChange={(e) => setField('name', e.target.value)} />
               </Field>
-              <Field label="Location" error={show('location')}>
-                <input className="input input--box" placeholder="Bopal, Ahmedabad" value={b.location} onChange={(e) => setField('location', e.target.value)} />
+              <Field label="Locality" error={show('locality')}>
+                <input className="input input--box" placeholder="Bopal" value={b.locality} onChange={(e) => setField('locality', e.target.value)} />
+              </Field>
+              <Field label="City" error={show('city')}>
+                <input className="input input--box" placeholder="Ahmedabad" value={b.city} onChange={(e) => setField('city', e.target.value)} />
+              </Field>
+              <Field label="State">
+                <input className="input input--box" placeholder="Gujarat" value={b.state} onChange={(e) => setField('state', e.target.value)} />
+              </Field>
+              <Field label="Latitude" error={show('lat')}>
+                <input className="input input--box" type="number" step="any" placeholder="23.0300" value={b.lat} onChange={(e) => setField('lat', e.target.value)} />
+              </Field>
+              <Field label="Longitude" error={show('lng')}>
+                <input className="input input--box" type="number" step="any" placeholder="72.4600" value={b.lng} onChange={(e) => setField('lng', e.target.value)} />
               </Field>
               <Field label="Possession date" error={show('date')}>
                 <input className="input input--box" type="date" value={b.date} onChange={(e) => setField('date', e.target.value)} />
@@ -339,7 +365,7 @@ export default function AddBuildingPage() {
         {/* ---------- Live 3D preview ---------- */}
         <motion.aside className="add-building-preview" initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}>
           <div className="explore-stage preview-stage">
-            <Tower3D units={previewUnits} project={previewProject} selectedId={previewId} onSelect={setPreviewId} highlightIds={null} />
+            <Tower3D units={previewUnits} project={previewProject} selectedId={previewId} onSelect={setPreviewId} highlightIds={null} builtFloors={builtN} />
             <div className="preview-badge glass-pill"><Sparkles size={14} /> Live preview</div>
             {picked && (
               <div className="preview-pick glass-panel">
@@ -353,6 +379,7 @@ export default function AddBuildingPage() {
             <div>
               <p className="eyebrow">{b.name.trim() || 'Your building'}</p>
               <p className="preview-count">This will create <strong>{total}</strong> {total === 1 ? 'flat' : 'flats'}</p>
+              <p className="muted small">{total - unbuiltCount} available · {unbuiltCount} under construction</p>
               <p className="muted small"><Layers size={13} /> {previewTowers.map((t) => `Tower ${t}`).join(' · ')}</p>
             </div>
           </div>

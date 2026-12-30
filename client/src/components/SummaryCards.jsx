@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Building, CircleCheck, Timer, Lock, Wallet, Hourglass, Camera } from 'lucide-react';
+import { Building, CircleCheck, Timer, Lock, Wallet, Hourglass, Camera, Hammer } from 'lucide-react';
 import { getAdminSummary } from '../api/api.js';
 import { formatRupees } from '../utils/format.js';
 import '../styles/phase4.css';
@@ -33,6 +33,7 @@ export default function SummaryCards({ projectId, refreshKey = 0 }) {
   const cards = [
     { key: 'total', label: 'Total flats', value: data.total_units, Icon: Building },
     { key: 'available', label: 'Available', value: data.available_units, Icon: CircleCheck, tone: 'available' },
+    { key: 'building', label: 'Under construction', value: data.under_construction_units, Icon: Hammer },
     { key: 'hold', label: 'On hold', value: data.on_hold_units, Icon: Timer, tone: 'on_hold' },
     { key: 'booked', label: 'Booked', value: data.booked_units, Icon: Lock, tone: 'booked' },
     { key: 'collected', label: 'Money collected', value: formatRupees(data.total_collected), Icon: Wallet, tone: 'money', wide: true },

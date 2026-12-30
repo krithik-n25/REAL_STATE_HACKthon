@@ -333,7 +333,8 @@ If the buyer has no booking: {"booking": null, "unit": null, "demands": [], "sum
 ### AdminSummary (Phase 4 NICE)
 ```json
 {
-  "total_units": 64, "available_units": 52, "on_hold_units": 1, "booked_units": 11,
+  "total_units": 64, "available_units": 32, "under_construction_units": 20,
+  "on_hold_units": 1, "booked_units": 11,
   "total_collected": 4120000, "total_pending": 1650000, "pending_proofs": 4
 }
 ```
@@ -579,3 +580,117 @@ Site visits:
 
 Ghost floors:
 - Floors with floor >= project.built_floors are drawn as "under construction" (transparent) in 3D.
+- Counting (live status, flat types, admin summary): an "available" flat with floor >= built_floors is
+  counted as "under construction", not "available". Held and booked flats keep their own status.
+- AdminSummary has a new field "under_construction_units".
+  available + under_construction + on_hold + booked = total_units.
+- units.status and the booking rules do not change.
+---
+## 9. Phase 5-A additions (30 Dec) – India map, company, unique buildings, floor plans
+
+Aashray is one company with buildings across India. This section adds to sections 3–6 and wins where they differ.
+
+### 9.1 Database
+New table `companies` (one row, id 1):
+id · name (required) · tagline · about · headquarters · logo_url · founded_year · created_at
+
+New columns in `projects`:
+| Column | Type | Default |
+|---|---|---|
+| company_id | INTEGER → companies(id) | 1 |
+| city, state, locality | TEXT | '' |
+| lat, lng | REAL | null |
+| style | courtyard · modern_glass · brick_classic · slim_tower | courtyard |
+| primary_color (walls) | TEXT hex | #F3E6D3 |
+| secondary_color (trims / balconies) | TEXT hex | #8B5E3C |
+| roof_color | TEXT hex | #B5543A |
+| photo_url | TEXT | null |
+
+New table `floor_plans` (one row per BHK in each building, UNIQUE (project_id, bhk)):
+id · project_id · bhk (1 · 2 · 3) · image_url · rooms (JSON array string) · created_at
+
+Changed limit: units.position 1–8, so units_per_floor is 1–8 (was 1–4 in 8.2).
+
+### 9.2 JSON shapes
+Company:
+```json
+{
+  "id": 1, "name": "Aashray", "tagline": "A Little help, A better Life",
+  "about": "Aashray builds honest homes across India – real area, true price, proof before payment.",
+  "headquarters": "Ahmedabad, Gujarat", "logo_url": null, "founded_year": null,
+  "created_at": "2026-12-30T12:00:00Z"
+}
+```
+Project = section 4 Project plus:
+```json
+{
+  "company_id": 1, "city": "Ahmedabad", "state": "Gujarat", "locality": "Gota",
+  "lat": 23.1036, "lng": 72.541, "style": "courtyard",
+  "primary_color": "#F3E6D3", "secondary_color": "#8B5E3C", "roof_color": "#B5543A",
+  "photo_url": null,
+  "stats": { "total_units": 64, "available_units": 33, "starting_price": 3324050 }
+}
+```
+- stats.available_units follows 8.8: a free flat on an unbuilt floor is not counted as available.
+- stats.starting_price = lowest total_price of all flats that can still be booked (status "available",
+  any floor). null when nothing is left.
+
+FloorPlan:
+```json
+{
+  "id": 2, "project_id": 1, "bhk": 2, "image_url": null,
+  "rooms": [ { "name": "Living", "length_ft": 16, "width_ft": 12 }, { "name": "Kitchen", "length_ft": 10, "width_ft": 8 } ],
+  "created_at": "2026-12-30T12:00:00Z"
+}
+```
+
+### 9.3 Endpoints
+"Photo errors" = the three from Phase 3: 400 "Photo proof is required" · 400 "Only JPG or PNG photos are allowed" ·
+400 "Photo must be smaller than 5 MB".
+"Look errors" = 400 "style must be courtyard, modern_glass, brick_classic or slim_tower" ·
+400 "Colours must be hex like #A1B2C3" · 400 "built_floors must be 0 to floors_per_tower".
+
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| GET | /api/company | P | – | 200 Company | 404 "Company not found" |
+| PUT | /api/company | A | {name, tagline, about, headquarters, founded_year} | 200 Company | 400 "name is required" |
+| POST | /api/company/logo | A | multipart "photo" | 200 Company | photo errors |
+| GET | /api/projects | P | – | 200 {"projects": [Project, ...]} sorted by id | – |
+| POST | /api/projects | A | ProjectCreate (8.2) + city, state, locality, lat, lng, style, primary_color, secondary_color, roof_color | 201 {"project": Project, "units_created": 90} | 8.2 errors · 400 "city is required" · 400 "Pick the building location on the map" (lat/lng missing or outside lat 6–37, lng 68–98) · look errors · 400 "units_per_floor must be 1 to 8" |
+| PATCH | /api/projects/{id} | A | any of style, primary_color, secondary_color, roof_color, built_floors | 200 Project | look errors · 404 "Project not found" |
+| POST | /api/projects/{id}/photo | A | multipart "photo" | 200 Project (photo_url set) | photo errors · 404 "Project not found" |
+| GET | /api/projects/{id}/floor-plans | P | – | 200 {"floor_plans": [FloorPlan, ...]} sorted by bhk | 404 "Project not found" |
+| POST | /api/projects/{id}/floor-plans | A | multipart: bhk, rooms (JSON string), image (optional) | 201 FloorPlan | 400 "bhk must be 1, 2 or 3" · 400 "Add at least 2 rooms" · 400 "Each room needs a name, length_ft and width_ft (1–60)" · photo errors (when an image is sent) · 404 "Project not found" |
+
+- Style and colours left out of POST /api/projects get the defaults of 9.1. Colours are stored in capitals.
+- PUT /api/company replaces every text field: one that is left out becomes null (logo_url is not touched).
+- Saving a floor plan replaces the plan of that BHK. Without a new image, the old image stays.
+- A building added by an admin has no floor plans until they are saved.
+
+### 9.4 api.js additions
+| Function | Input | Output | Endpoint |
+|---|---|---|---|
+| getCompany() | – | Company | GET /api/company |
+| updateCompany(data) | company body | Company | PUT /api/company |
+| uploadCompanyLogo(file) | File | Company | POST /api/company/logo |
+| updateProject(id, data) | number, look body | Project | PATCH /api/projects/{id} |
+| uploadProjectPhoto(id, file) | number, File | Project | POST /api/projects/{id}/photo |
+| getFloorPlans(projectId) | number | FloorPlan[] (data.floor_plans) | GET /api/projects/{id}/floor-plans |
+| saveFloorPlan(projectId, bhk, rooms, file) | number, number, Room[], File or null | FloorPlan | POST /api/projects/{id}/floor-plans |
+
+### 9.5 Seed
+6 buildings, 40 bookings. Building 1 is unchanged (same ids, unit_nos and prices; A-201 = id 9, total 5359610).
+| id | Name | Location | lat, lng | Style | Towers × floors × flats |
+|---|---|---|---|---|---|
+| 1 | Aashray Residency | Gota, Ahmedabad, Gujarat | 23.1036, 72.5410 | courtyard | 2 × 8 × 4 |
+| 2 | Aashray Apartments | Powai, Mumbai, Maharashtra | 19.1176, 72.9060 | modern_glass | 2 × 14 × 4 |
+| 3 | Aashray Heights | Hinjewadi, Pune, Maharashtra | 18.5913, 73.7389 | slim_tower | 1 × 18 × 4 |
+| 4 | Aashray Greens | Whitefield, Bengaluru, Karnataka | 12.9698, 77.7500 | brick_classic | 3 × 6 × 4 |
+| 5 | Aashray Towers | Gachibowli, Hyderabad, Telangana | 17.4401, 78.3489 | modern_glass | 2 × 12 × 6 |
+| 6 | Aashray Enclave | Sector 65, Gurugram, Haryana | 28.4089, 77.0727 | courtyard | 2 × 10 × 4 |
+Every building has the 6 standard milestones (the number already done matches its built floors) and default
+floor plans for 1, 2 and 3 BHK.
+
+### 9.6 Honesty rule
+We never say that AI turns a photo into a 3D model. The UI text is:
+"3D generated from your building's photo colours and the style you choose".

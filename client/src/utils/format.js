@@ -43,4 +43,13 @@ export const STATUS_LABEL = {
   available: 'Available',
   on_hold: 'On hold',
   booked: 'Booked',
+  under_construction: 'Under construction',
 };
+
+// Floors below built_floors are ready (floor 0 counts as the first one).
+export const isUnbuilt = (unit, builtFloors) => Number.isInteger(builtFloors) && unit.floor >= builtFloors;
+
+// The status people see. A free flat on an unbuilt floor is "under construction";
+// a held or booked flat keeps its own status. So every flat is counted exactly once.
+export const shownStatus = (unit, builtFloors) =>
+  (unit.status === 'available' && isUnbuilt(unit, builtFloors) ? 'under_construction' : unit.status);

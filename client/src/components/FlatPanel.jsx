@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { X, ArrowUpDown, Accessibility, HeartHandshake, ArrowUpRight, Box, Compass, LogIn, CalendarDays } from 'lucide-react';
 import { getUnit } from '../api/api.js';
-import { capitalize, floorLabel, STATUS_LABEL } from '../utils/format.js';
+import { capitalize, floorLabel, shownStatus, STATUS_LABEL } from '../utils/format.js';
 import PriceBreakdown from './PriceBreakdown.jsx';
 import FloorPlan2D from './flat/FloorPlan2D.jsx';
 import FlatInterior3D from './flat/FlatInterior3D.jsx';
@@ -15,7 +15,7 @@ import SiteVisitForm from './SiteVisitForm.jsx';
 
 // The Honest Flat Card. Fetches GET /api/units/{id} whenever the selected flat
 // (or its live status from polling) changes.
-export default function FlatPanel({ unitId, liveStatus, onClose }) {
+export default function FlatPanel({ unitId, liveStatus, builtFloors = null, onClose }) {
   const navigate = useNavigate();
   const { role, user } = useAuth();
   const { senior } = useSeniorMode();
@@ -42,6 +42,7 @@ export default function FlatPanel({ unitId, liveStatus, onClose }) {
   const closeVisit = useCallback(() => setShowVisit(false), []);
 
   const unit = data && data.unit.id === unitId ? data.unit : null;
+  const status = unit ? shownStatus(unit, builtFloors) : null; // label only; booking rules use unit.status
   const breakdown = unit ? data.price_breakdown : null;
   const usablePct = unit ? Math.round((unit.carpet_area / unit.super_area) * 100) : 0;
 
@@ -77,8 +78,8 @@ export default function FlatPanel({ unitId, liveStatus, onClose }) {
                 {unit.bhk} BHK · {floorLabel(unit.floor)} · {capitalize(unit.facing)} facing
               </p>
             </div>
-            <span className={`chip chip--${unit.status}`}>
-              <span className={`dot dot--${unit.status}`} /> {STATUS_LABEL[unit.status]}
+            <span className={`chip chip--${status}`}>
+              <span className={status === 'under_construction' ? 'legend-ghost' : `dot dot--${status}`} /> {STATUS_LABEL[status]}
             </span>
           </header>
 

@@ -6,7 +6,9 @@ import pytest
 
 from app.config import UPLOAD_DIR
 from app.db import parse_iso
-from tests.test_phase2 import PROJECT, assert_error, login
+from tests.test_phase2 import NEW_ID, PROJECT, assert_error, login
+
+NEW_BOOKING = 41  # the seed has 40 bookings
 
 A201 = 9  # total price 5359610
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 50
@@ -153,7 +155,7 @@ def test_booking(client, riya, arjun):
     assert r.status_code == 201
     b = r.json()
     assert b == {
-        "id": 11, "buyer_id": 1, "unit_no": "A-201", "status": "confirmed",
+        "id": NEW_BOOKING, "buyer_id": 1, "unit_no": "A-201", "status": "confirmed",
         "booked_at": b["booked_at"], **BOOKING,
     }
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", b["booked_at"])
@@ -237,7 +239,7 @@ def test_admin_booking_list(client, admin, riya_booking):
     assert r.status_code == 200
     items = r.json()["bookings"]
     assert items[0] == {**riya_booking, "project_id": 1}
-    assert [b["id"] for b in items] == list(range(11, 0, -1))
+    assert [b["id"] for b in items] == list(range(NEW_BOOKING, 0, -1))
 
 
 # ---------- Milestones ----------
@@ -278,7 +280,7 @@ def test_upload_errors(client, engineer):
 
 def test_new_project_gets_the_standard_milestones(client, admin):
     client.post("/api/projects", json=PROJECT, headers=admin)
-    new = client.get("/api/milestones?project_id=2").json()["milestones"]
+    new = client.get(f"/api/milestones?project_id={NEW_ID}").json()["milestones"]
     old = client.get("/api/milestones").json()["milestones"]
     assert len(new) == 6
     assert [(m["seq"], m["name"], m["percent_due"]) for m in new] == [
@@ -288,23 +290,23 @@ def test_new_project_gets_the_standard_milestones(client, admin):
 
 # ---------- Payment demands ----------
 def test_no_demand_without_photo_proof(client, admin, riya_booking, db):
-    assert_error(demand(client, admin, 11, 4), 400, NO_PROOF)
+    assert_error(demand(client, admin, NEW_BOOKING, 4), 400, NO_PROOF)
     # "done" without a photo is not enough either.
     db.execute("UPDATE milestones SET status = 'done' WHERE id = 4")
-    assert_error(demand(client, admin, 11, 4), 400, NO_PROOF)
+    assert_error(demand(client, admin, NEW_BOOKING, 4), 400, NO_PROOF)
 
 
 def test_demand_and_payment(client, riya, arjun, engineer, admin, riya_booking):
     proof = upload(client, engineer).json()["proof_url"]
-    r = demand(client, admin, 11)
+    r = demand(client, admin, NEW_BOOKING)
     assert r.status_code == 201
     d = r.json()
     assert d == {
-        "id": 2, "booking_id": 11, "milestone_id": 3, "milestone_name": "5th slab complete",
+        "id": 2, "booking_id": NEW_BOOKING, "milestone_id": 3, "milestone_name": "5th slab complete",
         "amount": 803942, "due_date": DUE, "status": "due", "proof_url": proof,
         "created_at": d["created_at"], "paid_at": None,
     }
-    assert_error(demand(client, admin, 11), 409,
+    assert_error(demand(client, admin, NEW_BOOKING), 409,
                  "A demand for this milestone already exists for this booking")
     mine = client.get("/api/bookings/mine", headers=riya).json()
     assert mine["demands"] == [d]
@@ -331,20 +333,20 @@ def test_demand_errors(client, admin, riya_booking):
     for value in ("soon", "2027-13-01T00:00:00Z", "2027-01-20", "2027-01-20T00:00:00"):
         assert_error(demand(client, admin, 999, due_date=value), 400, BAD_DATE)
     assert_error(demand(client, admin, 999), 404, "Booking not found")
-    assert_error(demand(client, admin, 11, 999), 404, "Milestone not found")
+    assert_error(demand(client, admin, NEW_BOOKING, 999), 404, "Milestone not found")
     client.post("/api/projects", json=PROJECT, headers=admin)
-    assert_error(demand(client, admin, 11, 7), 400, "This milestone belongs to another project")
+    assert_error(demand(client, admin, NEW_BOOKING, 7), 400, "This milestone belongs to another project")
 
 
 def test_browser_date_is_stored_in_contract_format(client, admin, riya_booking):
-    r = demand(client, admin, 11, 1, due_date="2099-01-20T00:00:00.000Z")
+    r = demand(client, admin, NEW_BOOKING, 1, due_date="2099-01-20T00:00:00.000Z")
     assert r.json()["due_date"] == DUE
 
 
 def test_overdue_and_demand_list(client, riya, admin, riya_booking):
-    demand(client, admin, 11, 2)
-    demand(client, admin, 11, 1, due_date="2020-01-01T00:00:00Z")
-    r = client.get("/api/payment-demands?booking_id=11", headers=admin)
+    demand(client, admin, NEW_BOOKING, 2)
+    demand(client, admin, NEW_BOOKING, 1, due_date="2020-01-01T00:00:00Z")
+    r = client.get(f"/api/payment-demands?booking_id={NEW_BOOKING}", headers=admin)
     assert r.status_code == 200
     items = r.json()["payment_demands"]
     assert [(d["milestone_id"], d["status"]) for d in items] == [(1, "overdue"), (2, "due")]
