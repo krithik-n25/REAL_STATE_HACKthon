@@ -74,4 +74,4 @@ export const askAI = (question, projectId = 1) => USE_MOCK ? mockCall(() => mock
 export const createSiteVisit = (data) => USE_MOCK ? mockCall(() => mock.createSiteVisit(getToken(), data)) : request('POST', '/api/site-visits', data);
 export const getSiteVisits = async () => USE_MOCK ? mockCall(() => mock.getSiteVisits(getToken())) : (await request('GET', '/api/site-visits')).site_visits;
 export const checkInVisit = (visitId, otp) => USE_MOCK ? mockCall(() => mock.checkInVisit(visitId, otp)) : request('POST', `/api/site-visits/${visitId}/check-in`, { otp });
-export const getAdminSummary = () => USE_MOCK ? mockCall(() => mock.getAdminSummary()) : request('GET', '/api/admin/summary');
+export const getAdminSummary = (projectId = 1) => USE_MOCK ? mockCall(() => mock.getAdminSummary(projectId)) : request('GET', `/api/admin/summary?project_id=${projectId}`);

@@ -255,3 +255,38 @@
 @media (max-width: 560px) {
   .slot-pills { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ==========================================================================
+   Part D – Admin summary cards
+   ========================================================================== */
+.card.summary-panel { display: flex; flex-direction: column; gap: 1.1rem; padding: 1.4rem 1.5rem 1.5rem; margin-bottom: 1.2rem; }
+.summary-panel-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+.summary-panel-head .project-picker { border-bottom: 0; margin: 0; padding: 0; min-width: 240px; }
+.summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.7rem; }
+.summary-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 1rem 1.1rem 1.05rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+.summary-icon { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 0.45rem; border-radius: 50%; background: var(--bg); color: var(--accent-deep); }
+.summary-value { font-family: var(--font-heading); font-size: 1.75rem; font-weight: 800; letter-spacing: -0.035em; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.summary-label { font-size: 0.78rem; color: var(--color-muted); }
+.summary-card.is-available .summary-icon { color: var(--status-available); }
+.summary-card.is-on_hold .summary-icon { color: var(--status-hold); }
+.summary-card.is-booked .summary-icon { color: var(--status-booked); }
+.summary-card.is-money { background: var(--gradient-warm); }
+.summary-card.is-money .summary-value { color: var(--success); }
+.summary-card.is-pending .summary-value { color: var(--accent-deep); }
+.summary-card.is-proof .summary-value { color: var(--color-text); }
+.summary-card::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: transparent; }
+.summary-card.is-available::after { background: var(--status-available); }
+.summary-card.is-on_hold::after { background: var(--status-hold); }
+.summary-card.is-booked::after { background: var(--status-booked); }
+.senior-mode .summary-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.senior-mode .summary-value { font-size: 2.1rem; }
+.senior-mode .summary-label { font-size: 0.95rem; }

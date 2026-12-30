@@ -8,6 +8,8 @@ import { checkInVisit, createPaymentDemand, getAllBookings, getMilestones, getPa
 import { formatDate, formatRupees } from '../utils/format.js';
 import DemandCard from '../components/DemandCard.jsx';
 import VisitList from '../components/VisitList.jsx';
+import SummaryCards from '../components/SummaryCards.jsx';
+import ProjectPicker from '../components/ProjectPicker.jsx';
 import '../styles/phase4.css';
 import '../styles/phase3.css';
 
@@ -37,7 +39,10 @@ export default function AdminPage() {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState(null);
-  const close = useCallback(() => setSelected(null), []);
+  const [summaryProject, setSummaryProject] = useState(1);
+  const [summaryKey, setSummaryKey] = useState(0);
+  const refreshSummary = useCallback(() => setSummaryKey((n) => n + 1), []);
+  const close = useCallback(() => { setSelected(null); refreshSummary(); }, [refreshSummary]);
   const [tab, setTab] = useState('bookings');
   const [visits, setVisits] = useState([]);
   const [visitsLoading, setVisitsLoading] = useState(false);
@@ -87,7 +92,15 @@ export default function AdminPage() {
         <p className="section-lead">All bookings, milestones and payment demands in one calm place.</p>
       </div>
 
-      <motion.div {...rise()}>
+      <motion.div className="card summary-panel" {...rise()}>
+        <div className="summary-panel-head">
+          <h2 className="section-title-sm" style={{ fontSize: '1.3rem', margin: 0 }}>At a <em>glance</em></h2>
+          <ProjectPicker value={summaryProject} onChange={setSummaryProject} />
+        </div>
+        <SummaryCards projectId={summaryProject} refreshKey={summaryKey} />
+      </motion.div>
+
+      <motion.div {...rise(0.05)}>
         <Link to="/admin/add-building" className="card admin-action admin-top">
           <span className="admin-action-icon"><Building2 size={26} /></span>
           <span className="admin-action-text">
@@ -186,7 +199,7 @@ export default function AdminPage() {
 
       {createPortal(
         <AnimatePresence>
-          {selected && <BookingDrawer key={selected.id} booking={selected} onClose={close} />}
+          {selected && <BookingDrawer key={selected.id} booking={selected} onClose={close} onChanged={refreshSummary} />}
         </AnimatePresence>,
         document.body,
       )}
@@ -195,7 +208,7 @@ export default function AdminPage() {
 }
 
 // Side drawer: one booking → its project's milestones + the demands already raised.
-function BookingDrawer({ booking, onClose }) {
+function BookingDrawer({ booking, onClose, onChanged }) {
   const [milestones, setMilestones] = useState([]);
   const [demands, setDemands] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -236,6 +249,7 @@ function BookingDrawer({ booking, onClose }) {
         due_date: day ? `${day}T00:00:00Z` : '',
       });
       toast.success(`Demand of ${formatRupees(d.amount)} sent to the buyer`);
+      onChanged();
       await load(true);
     } catch (e) {
       toast.error(e.message, { duration: 5000 });

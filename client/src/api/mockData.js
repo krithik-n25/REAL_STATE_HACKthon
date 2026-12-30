@@ -738,19 +738,23 @@ export function checkInVisit(visitId, otp) {
   return visitJson(v);
 }
 
-export function getAdminSummary() {
+// GET /api/admin/summary?project_id= (CONTRACT 8.8) – numbers for ONE project.
+export function getAdminSummary(projectId = 1) {
   freeExpiredHolds();
-  const confirmed = bookings.filter((b) => b.status === 'confirmed');
+  const pid = Number(projectId) || 1;
+  const pUnits = units.filter((u) => u.project_id === pid);
+  const unitIds = new Set(pUnits.map((u) => u.id));
+  const confirmed = bookings.filter((b) => b.status === 'confirmed' && unitIds.has(b.unit_id));
   const confirmedIds = new Set(confirmed.map((b) => b.id));
   const ds = demands.filter((d) => confirmedIds.has(d.booking_id)).map(demandJson);
   return {
-    total_units: units.length,
-    available_units: units.filter((u) => u.status === 'available').length,
-    on_hold_units: units.filter((u) => u.status === 'on_hold').length,
-    booked_units: units.filter((u) => u.status === 'booked').length,
+    total_units: pUnits.length,
+    available_units: pUnits.filter((u) => u.status === 'available').length,
+    on_hold_units: pUnits.filter((u) => u.status === 'on_hold').length,
+    booked_units: pUnits.filter((u) => u.status === 'booked').length,
     total_collected: confirmed.reduce((s, b) => s + b.token_amount, 0)
       + ds.filter((d) => d.status === 'paid').reduce((s, d) => s + d.amount, 0),
     total_pending: ds.filter((d) => d.status !== 'paid').reduce((s, d) => s + d.amount, 0),
-    pending_proofs: milestones.filter((m) => m.status === 'pending').length,
+    pending_proofs: milestones.filter((m) => m.project_id === pid && m.status === 'pending').length,
   };
 }
