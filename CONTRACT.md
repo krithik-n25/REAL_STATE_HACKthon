@@ -710,4 +710,17 @@ How the 3D uses this data (frontend only, no extra API):
 | /company | everyone | public company page, linked in every role's navbar |
 | /admin | admin | new tabs "Our buildings" and "Company profile" |
 | /engineer | site_engineer | choose a building on the map before seeing its stages |
+| /admin/add-building | admin | wizard: Location → Building size → Look → Flat types → Floor plans → Review |
+| /?pin=<id> | everyone | India map that flies to this building (opened after an admin adds one) |
 Map: Leaflet with OpenStreetMap tiles (needs internet), attribution "© OpenStreetMap contributors".
+
+### 9.8 Add Building wizard and exact filters (frontend only, no API change)
+Add Building saves in this order: POST /api/projects → POST /api/projects/{id}/photo (if a photo was chosen) →
+POST /api/projects/{id}/floor-plans once per BHK used. If a later step fails, "Try again" continues from that step,
+so the building is never created twice. The 3 photo colours are read in the browser (canvas, 64×64); no AI is used.
+
+Search results (FilterBar and Ask Aashray share one result, the last one wins):
+- Default "Show only matches": flats that do not match are not drawn and cannot be clicked.
+- "Show all (dimmed)": they are drawn at opacity 0.08.
+- Text: "12 flats match · 3 BHK · under ₹90 L". Flat Types shows only the types that match.
+- Choosing another building resets the filters.

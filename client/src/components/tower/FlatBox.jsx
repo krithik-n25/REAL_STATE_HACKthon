@@ -29,6 +29,9 @@ export default function FlatBox({
   const railColor = c[unit.status] || c.available;
   const statusColor = ghost && !highlighted ? c.glass : railColor;
 
+  // A flat can disappear under the mouse (filter): give the normal cursor back.
+  useEffect(() => () => { document.body.style.cursor = ''; }, []);
+
   // Selected flat lifts a little; smooth movement every frame.
   useFrame((_, dt) => {
     if (!group.current) return;
@@ -36,7 +39,7 @@ export default function FlatBox({
     group.current.position.y += (targetY - group.current.position.y) * Math.min(1, dt * 10);
   });
 
-  const opacity = dimmed ? 0.15 : ghost ? (highlighted ? 0.6 : 0.25) : 1;
+  const opacity = dimmed ? 0.08 : ghost ? (highlighted ? 0.6 : 0.25) : 1;
   const transparent = dimmed || ghost;
 
   // three.js only picks up a change of `transparent` after the material recompiles,

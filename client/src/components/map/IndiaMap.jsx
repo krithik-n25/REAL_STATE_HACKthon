@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, Marker, Popup, TileLayer, useMapEvents } from 'react-leaflet';
-import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MapPin, Search, X } from 'lucide-react';
 import BuildingInfo from './BuildingInfo.jsx';
+import { NEW_PIN, PIN } from './pin.js';
 import '../../styles/phase5.css';
 
 const INDIA = [22.5, 79];
@@ -11,16 +11,6 @@ const INDIA_ZOOM = 5;
 const CITY_ZOOM = 11;
 const STREET_ZOOM = 15;
 const FLY_SECONDS = 1.6;
-
-const HOUSE = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" '
-  + 'stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>';
-const PIN = L.divIcon({
-  className: 'aashray-pin',
-  html: `<span class="aashray-pin-drop">${HOUSE}</span>`,
-  iconSize: [42, 50],
-  iconAnchor: [21, 48],
-  popupAnchor: [0, -46],
-});
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -34,9 +24,17 @@ function WheelAfterClick() {
   return null;
 }
 
+// Runs once when the map is ready.
+function OnReady({ run }) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { run(); }, []);
+  return null;
+}
+
 // onView(project) runs after the camera has flown to the pin.
 // renderStats(project) replaces the price lines in the popup (Admin Desk).
-export default function IndiaMap({ projects, onView, actionLabel, renderStats, compact = false }) {
+// newId = a building that was just added: the map flies to its pin.
+export default function IndiaMap({ projects, onView, actionLabel, renderStats, compact = false, newId = null }) {
   const mapRef = useRef(null);
   const markers = useRef({});
   const flight = useRef(0);
@@ -87,11 +85,12 @@ export default function IndiaMap({ projects, onView, actionLabel, renderStats, c
       <MapContainer ref={mapRef} center={INDIA} zoom={INDIA_ZOOM} minZoom={4} scrollWheelZoom={false} zoomControl className="india-map-canvas">
         <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} attribution="© OpenStreetMap contributors" />
         <WheelAfterClick />
+        <OnReady run={() => { const added = pins.find((p) => p.id === newId); if (added) showPin(added); }} />
         {pins.map((p) => (
           <Marker
             key={p.id}
             position={[p.lat, p.lng]}
-            icon={PIN}
+            icon={p.id === newId ? NEW_PIN : PIN}
             title={p.name}
             alt={`${p.name}, ${p.location}`}
             ref={(m) => { if (m) markers.current[p.id] = m; else delete markers.current[p.id]; }}

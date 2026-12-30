@@ -4,7 +4,7 @@ import { searchUnits } from '../api/api.js';
 import { useSeniorMode } from '../context/SeniorModeContext.jsx';
 import { ordinal } from '../utils/format.js';
 
-// Smart filters → POST /api/units/search → the ids glow in the 3D tower (onResult(ids)).
+// Smart filters → POST /api/units/search → onResult({ ids, filters }); onResult(null) = no filter.
 // Senior Mode forces senior_friendly, shows only BHK + budget and applies the search by itself.
 const EMPTY = {
   bhk: null,
@@ -38,7 +38,6 @@ export default function FilterBar({ projectId, floorsPerTower = 8, onResult }) {
   const { senior } = useSeniorMode();
   const [form, setForm] = useState(() => (senior ? seniorForm(EMPTY) : EMPTY));
   const [applied, setApplied] = useState(false);
-  const [count, setCount] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const saved = useRef(null);       // filters from before Senior Mode was switched on
@@ -48,7 +47,6 @@ export default function FilterBar({ projectId, floorsPerTower = 8, onResult }) {
   function clear() {
     reqId.current += 1;
     setApplied(false);
-    setCount(null);
     setError('');
     setLoading(false);
     onResult(null);
@@ -74,9 +72,8 @@ export default function FilterBar({ projectId, floorsPerTower = 8, onResult }) {
     try {
       const res = await searchUnits(filters);
       if (id !== reqId.current) return;
-      setCount(res.count);
       setApplied(true);
-      onResult(res.unit_ids);
+      onResult({ ids: res.unit_ids, filters });
     } catch (e) {
       if (id === reqId.current) setError(e.message);   // tower keeps working, nothing else changes
     } finally {
@@ -204,13 +201,6 @@ export default function FilterBar({ projectId, floorsPerTower = 8, onResult }) {
       </div>
 
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!error && applied && count !== null && (
-        <p className={`filter-result ${count === 0 ? 'is-empty' : ''}`} aria-live="polite">
-          {count === 0
-            ? 'No flats match – try a bigger budget'
-            : <><span className="filter-result-dot" /> {count} {count === 1 ? 'flat matches' : 'flats match'}</>}
-        </p>
-      )}
     </form>
   );
 }

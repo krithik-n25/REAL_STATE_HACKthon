@@ -933,9 +933,6 @@ input::placeholder { color: var(--color-muted); opacity: 0.8; }
 .filter-switches { display: flex; flex-direction: column; gap: 0.7rem; padding-top: 0.2rem; }
 .filter-actions { display: flex; gap: 0.5rem; }
 .filter-actions .btn { flex: 1; padding: 0 0.8rem; }
-.filter-result { display: flex; align-items: center; gap: 0.5rem; font-family: var(--font-heading); font-weight: 600; font-size: 0.95rem; }
-.filter-result.is-empty { font-family: var(--font-body); font-weight: 400; font-size: 0.88rem; color: var(--color-muted); }
-.filter-result-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); }
 
 /* ---------- read aloud ---------- */
 .read-aloud { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }

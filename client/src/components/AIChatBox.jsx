@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { Sparkles, X, Send, Volume2, Square, Eraser } from 'lucide-react';
 import { askAI } from '../api/api.js';
-import { capitalize, floorLabel } from '../utils/format.js';
+import { filterWords } from '../utils/filterText.js';
 import { findVoice, loadVoices } from './ReadAloudButton.jsx';
 import '../styles/phase4.css';
 
@@ -18,30 +18,10 @@ const VOICE = { en: 'en-IN', hi: 'hi-IN', gu: 'gu-IN' };
 const VOICE_NAME = { en: 'English', hi: 'Hindi', gu: 'Gujarati' };
 const speechOk = typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
 
-const lakh = (n) => `₹${Math.round(n / 10000) / 10} L`;
-
-// "Filters understood" chips, built only from the SearchFilters the backend returned.
-function filterChips(f) {
-  if (!f) return [];
-  const out = [];
-  if (f.bhk) out.push(`${f.bhk} BHK`);
-  if (f.min_price != null) out.push(`≥ ${lakh(f.min_price)}`);
-  if (f.max_price != null) out.push(`≤ ${lakh(f.max_price)}`);
-  if (f.floor_min === 0 && f.floor_max === 0) out.push('Ground floor');
-  else {
-    if (f.floor_min != null) out.push(`From ${floorLabel(f.floor_min).toLowerCase()}`);
-    if (f.floor_max != null) out.push(`Up to ${floorLabel(f.floor_max).toLowerCase()}`);
-  }
-  if (f.facing) out.push(`${capitalize(f.facing)} facing`);
-  if (f.senior_friendly) out.push('Senior friendly');
-  if (f.available_only) out.push('Available now');
-  return out;
-}
-
 let nextId = 1;
 
-// 🤖 Ask Aashray – floating chat on the live tower. The answer's unit_ids glow in 3D via onHighlight.
-export default function AIChatBox({ projectId, units, onHighlight, onSelectUnit }) {
+// 🤖 Ask Aashray – floating chat on the live tower. onMatch({ ids, filters }) shows the answer in 3D.
+export default function AIChatBox({ projectId, units, onMatch, onSelectUnit }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
@@ -74,7 +54,7 @@ export default function AIChatBox({ projectId, units, onHighlight, onSelectUnit 
       const res = await askAI(q, projectId);
       if (id !== reqRef.current) return;
       push({ id: nextId++, from: 'ai', answer: res });
-      onHighlight(res.unit_ids);
+      onMatch({ ids: res.unit_ids, filters: res.filters });
     } catch (e) {
       if (id !== reqRef.current) return;
       push({ id: nextId++, from: 'ai', error: e.message });
@@ -152,7 +132,7 @@ export default function AIChatBox({ projectId, units, onHighlight, onSelectUnit 
             <div className="ai-list" ref={listRef} aria-live="polite">
               {messages.length === 0 && (
                 <div className="ai-welcome">
-                  <p>Tell me what home you need – budget, BHK, floor, facing. Matching flats light up on the tower.</p>
+                  <p>Tell me what home you need – budget, BHK, floor, facing. The tower shows only the matching flats.</p>
                   <div className="ai-examples">
                     {EXAMPLES.map((q) => (
                       <button key={q} type="button" className="ai-example" onClick={() => send(q)} disabled={busy}>{q}</button>
@@ -165,7 +145,7 @@ export default function AIChatBox({ projectId, units, onHighlight, onSelectUnit 
                 if (m.from === 'user') return <div key={m.id} className="ai-bubble ai-bubble--user">{m.text}</div>;
                 if (m.error) return <div key={m.id} className="ai-bubble ai-bubble--error" role="alert">{m.error}</div>;
                 const a = m.answer;
-                const chips = filterChips(a.filters);
+                const chips = [...filterWords(a.filters), ...(a.filters?.available_only ? ['Available now'] : [])];
                 return (
                   <div key={m.id} className="ai-bubble ai-bubble--ai">
                     <div className="ai-answer-top">
@@ -190,7 +170,7 @@ export default function AIChatBox({ projectId, units, onHighlight, onSelectUnit 
                     {a.unit_ids.length > 0 && (
                       <div className="ai-units">
                         {a.unit_ids.map((uid) => (
-                          <button key={uid} type="button" className="ai-unit" onClick={() => { onHighlight(a.unit_ids); onSelectUnit(uid); }}>
+                          <button key={uid} type="button" className="ai-unit" onClick={() => { onMatch({ ids: a.unit_ids, filters: a.filters }); onSelectUnit(uid); }}>
                             {unitNo(uid)}
                           </button>
                         ))}
@@ -222,8 +202,8 @@ export default function AIChatBox({ projectId, units, onHighlight, onSelectUnit 
                 </button>
               </div>
               <div className="ai-form-foot">
-                <button type="button" className="ai-clear" onClick={() => onHighlight(null)}>
-                  <Eraser size={13} /> Clear highlight
+                <button type="button" className="ai-clear" onClick={() => onMatch(null)}>
+                  <Eraser size={13} /> Clear results
                 </button>
                 <span className={`ai-counter ${over ? 'is-over' : ''}`}>{text.length}/{MAX}</span>
               </div>

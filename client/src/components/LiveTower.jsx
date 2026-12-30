@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { MapPin, CalendarDays, Hammer } from 'lucide-react';
+import { MapPin, CalendarDays, Hammer, X } from 'lucide-react';
 import { getFloorPlans, getProject, getUnits } from '../api/api.js';
 import { formatDate, shownStatus } from '../utils/format.js';
+import { matchLine } from '../utils/filterText.js';
 import Legend from './Legend.jsx';
 import FlatPanel from './FlatPanel.jsx';
 import FlatTypes from './FlatTypes.jsx';
@@ -17,7 +18,9 @@ const POLL_MS = 4000;
 // Give it key={projectId}, so filters and the selected flat start fresh for every building.
 export default function LiveTower({ projectId, onPick }) {
   const [project, setProject] = useState(null);
-  const [highlightIds, setHighlightIds] = useState(null);
+  const [match, setMatch] = useState(null);           // { ids, filters } of the last search, null = show every flat
+  const [showAll, setShowAll] = useState(false);      // true = the other flats stay, faded
+  const [filterRun, setFilterRun] = useState(0);
   const [units, setUnits] = useState([]);
   const [floorPlans, setFloorPlans] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -39,7 +42,7 @@ export default function LiveTower({ projectId, onPick }) {
     setLoading(true);
     setError('');
     setSelectedId(null);
-    setHighlightIds(null);
+    setMatch(null);
     Promise.all([getProject(projectId), getUnits(projectId), getFloorPlans(projectId)])
       .then(([p, u, plans]) => {
         if (cancelled) return;
@@ -72,6 +75,26 @@ export default function LiveTower({ projectId, onPick }) {
   }, [units, builtFloors]);
 
   const selectedUnit = units.find((u) => u.id === selectedId) || null;
+  const matching = useMemo(() => {
+    if (!match) return units;
+    const ids = new Set(match.ids);
+    return units.filter((u) => ids.has(u.id));
+  }, [units, match]);
+
+  // A new search closes the panel of a flat that is no longer shown.
+  const showMatch = useCallback((result) => {
+    setMatch(result);
+    setSelectedId((id) => (result && !result.ids.includes(id) ? null : id));
+  }, []);
+  // Clear also empties the filter form: a new key starts it fresh.
+  const clearMatch = () => {
+    setMatch(null);
+    setFilterRun((n) => n + 1);
+  };
+  const toggleOthers = () => {
+    if (showAll && !match.ids.includes(selectedId)) setSelectedId(null);
+    setShowAll(!showAll);
+  };
   const closePanel = useCallback(() => setSelectedId(null), []);
 
   return (
@@ -101,8 +124,9 @@ export default function LiveTower({ projectId, onPick }) {
             <div className="filters-slot">
               <FilterBar
                 projectId={projectId}
+                key={filterRun}
                 floorsPerTower={project && project.id === projectId ? project.floors_per_tower : 8}
-                onResult={setHighlightIds}
+                onResult={showMatch}
               />
             </div>
           </aside>
@@ -130,14 +154,22 @@ export default function LiveTower({ projectId, onPick }) {
                 units={units}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
-                highlightIds={highlightIds}
+                highlightIds={match && match.ids}
+                dimOthers={showAll}
                 builtFloors={builtFloors}
                 project={project && project.id === projectId ? project : null}
               />
             )}
-            {/* Ask Aashray: its answer glows in 3D. The AI and the FilterBar share highlightIds – the last one to run wins. */}
+            {!loading && !error && match && (
+              <div className="match-bar glass-panel" role="status">
+                <p>{match.ids.length === 0 ? 'No flats match – try a bigger budget or another BHK' : matchLine(match.ids.length, match.filters)}</p>
+                <button type="button" className="chip chip--soft" onClick={toggleOthers}>{showAll ? 'Show only matches' : 'Show all (dimmed)'}</button>
+                <button type="button" className="chip" onClick={clearMatch}><X size={13} /> Clear</button>
+              </div>
+            )}
+            {/* The AI and the FilterBar share one result – the last one to run wins. */}
             {!loading && !error && (
-              <AIChatBox projectId={projectId} units={units} onHighlight={setHighlightIds} onSelectUnit={setSelectedId} />
+              <AIChatBox projectId={projectId} units={units} onMatch={showMatch} onSelectUnit={setSelectedId} />
             )}
           </div>
 
@@ -157,7 +189,7 @@ export default function LiveTower({ projectId, onPick }) {
           </AnimatePresence>
         </div>
 
-      {!loading && !error && <FlatTypes key={projectId} units={units} builtFloors={builtFloors} floorPlans={floorPlans} />}
+      {!loading && !error && <FlatTypes key={projectId} units={matching} builtFloors={builtFloors} floorPlans={floorPlans} />}
     </>
   );
 }

@@ -15,6 +15,7 @@ export default function TowerPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const projectId = Number(params.get('project')) || null;
+  const newId = Number(params.get('pin')) || null;   // set after an admin adds a building
   const buildings = useLoad(getProjects);
   const open = (id) => navigate(`/?project=${id}#explore`);
 
@@ -35,7 +36,7 @@ export default function TowerPage() {
         <BuildingExplorer
           projectId={projectId}
           map={buildings.data
-            ? <IndiaMap projects={buildings.data} onView={(p) => open(p.id)} />
+            ? <IndiaMap projects={buildings.data} newId={newId} onView={(p) => open(p.id)} />
             : <LoadState {...buildings} text="Loading the map…" />}
         >
           <button type="button" className="btn btn-outline btn-sm back-to-map" onClick={() => navigate('/#explore')}>

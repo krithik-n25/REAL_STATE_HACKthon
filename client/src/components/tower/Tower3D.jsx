@@ -248,7 +248,7 @@ function frameBuilding(shape, top) {
   const size = Math.max(shape.spanW + 4, shape.height * 1.15, 12);
   return {
     target: [0, height * 0.47, 0],
-    distance: (aspect) => Math.max(20, tall, wide / aspect),
+    distance: (aspect) => Math.max(14, tall, wide / aspect),
     maxDistance: Math.max(48, tall * 2, wide * 3),
     shadow: Math.max(20, size * 0.75),
   };
@@ -256,7 +256,7 @@ function frameBuilding(shape, top) {
 const viewPosition = (view, aspect) => VIEW_DIR.clone().multiplyScalar(view.distance(aspect)).add(new THREE.Vector3(...view.target)).toArray();
 
 function CameraRig({ controls, view, shapeKey }) {
-  const { camera, size } = useThree();
+  const { camera, size, invalidate } = useThree();
   useEffect(() => {
     camera.position.set(...viewPosition(view, size.width / size.height));
     camera.updateProjectionMatrix();
@@ -266,12 +266,15 @@ function CameraRig({ controls, view, shapeKey }) {
       ctl.update();
       ctl.saveState(); // "Reset view" returns here
     }
+    invalidate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shapeKey]);
   return null;
 }
 
-export default function Tower3D({ units, selectedId, onSelect, highlightIds = null, builtFloors = null, project = null }) {
+// highlightIds = the matching flats (null = no search). The others are not drawn, or faded when dimOthers is true.
+// mini = a still picture of the building (style cards): no labels, no controls, drawn only when something changes.
+export default function Tower3D({ units, selectedId, onSelect, highlightIds = null, builtFloors = null, project = null, mini = false, dimOthers = false }) {
   // Ghost floors (CONTRACT 8.8): floor >= built_floors is not built yet → drawn "under construction".
   const built = Number.isInteger(builtFloors) ? builtFloors : null;
   const isGhost = (u) => isUnbuilt(u, built);
@@ -279,6 +282,7 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
   const labelRefs = useLabelRefs();
   const [hoverId, setHoverId] = useState(null);
   const highlightSet = useMemo(() => (highlightIds ? new Set(highlightIds) : null), [highlightIds]);
+  const isHidden = (id) => highlightSet !== null && !dimOthers && !highlightSet.has(id);
   const c = sceneColors();
 
   // Shape comes from the project (towers, floors, flats per floor); units only fill it.
@@ -315,7 +319,7 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
     }
     for (const id of new Set([hoverId, selectedId])) {
       const u = id != null && units.find((x) => x.id === id);
-      if (!u) continue;
+      if (!u || isHidden(u.id)) continue;
       const p = flatLayout(shape, u).position;
       list.push({
         id: `flat-${u.id}`,
@@ -331,13 +335,14 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shape, look.top, hoverId, selectedId, units, built]);
+  }, [shape, look.top, hoverId, selectedId, units, built, highlightSet, dimOthers]);
 
   return (
-    <div className="tower3d">
+    <div className={`tower3d ${mini ? 'tower3d--mini' : ''}`}>
       <Canvas
         shadows
-        dpr={[1, 2]}
+        dpr={mini ? 1 : [1, 2]}
+        frameloop={mini ? 'demand' : 'always'}
         camera={{ position: viewPosition(view, 1), fov: FOV, near: 0.1, far: 400 }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
       >
@@ -364,7 +369,7 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
           {shape.towers.map((name) => (
             <TowerShell key={name} shape={shape} x={shape.towerX[name] ?? 0} look={look} />
           ))}
-          {units.map((u) => {
+          {units.filter((u) => !isHidden(u.id)).map((u) => {
             const l = flatLayout(shape, u);
             return (
               <FlatBox
@@ -401,20 +406,23 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
           <LabelProjector items={labels} refs={labelRefs} />
         </Suspense>
       </Canvas>
-      <LabelLayer items={labels} refs={labelRefs} />
-
-      <div className="tower3d-hint glass-pill">
-        <Move3d size={16} /> Drag to rotate · Scroll to zoom · Tap a flat
-      </div>
-      <button
-        type="button"
-        className="icon-btn glass-circle tower3d-reset"
-        onClick={() => controls.current?.reset()}
-        aria-label="Reset view"
-        title="Reset view"
-      >
-        <RotateCcw size={18} />
-      </button>
+      {!mini && (
+        <>
+          <LabelLayer items={labels} refs={labelRefs} />
+          <div className="tower3d-hint glass-pill">
+            <Move3d size={16} /> Drag to rotate · Scroll to zoom · Tap a flat
+          </div>
+          <button
+            type="button"
+            className="icon-btn glass-circle tower3d-reset"
+            onClick={() => controls.current?.reset()}
+            aria-label="Reset view"
+            title="Reset view"
+          >
+            <RotateCcw size={18} />
+          </button>
+        </>
+      )}
     </div>
   );
 }

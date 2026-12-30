@@ -33,7 +33,7 @@ const TYPES = [
   ['utility', /utility|laundry|wash|store/i],
 ];
 const FLOOR = { kitchen: 'tile', bath: 'tile', utility: 'tile', balcony: 'terracotta' };
-const typeOf = (name) => (TYPES.find(([, words]) => words.test(name)) || ['other'])[0];
+export const typeOf = (name) => (TYPES.find(([, words]) => words.test(name)) || ['other'])[0];
 const sum = (list, f) => list.reduce((total, x) => total + f(x), 0);
 const area = (r) => r.area;
 
