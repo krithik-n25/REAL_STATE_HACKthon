@@ -269,9 +269,9 @@ function cleanReference(value) {
   if (!/^[A-Za-z0-9]{12,22}$/.test(text)) fail('Enter a valid UTR / reference number (12–22 letters or digits)');
   return text.toUpperCase();
 }
+const agreementPaid = (b) => payments.some((p) => p.booking_id === b.id && p.kind === 'agreement');
 function cancelUntil(b) {
-  const agreementPaid = payments.some((p) => p.booking_id === b.id && p.kind === 'agreement');
-  if (b.status !== 'confirmed' || agreementPaid || !['token_paid', 'allotted'].includes(b.stage)) return null;
+  if (b.status !== 'confirmed' || agreementPaid(b) || !['token_paid', 'allotted'].includes(b.stage)) return null;
   const until = nowIso(new Date(new Date(b.booked_at).getTime() + 15 * 24 * 3600 * 1000));
   return isPast(until) ? null : until;
 }
@@ -339,6 +339,7 @@ function bookingJson(b) {
     status: b.status,
     booked_at: b.booked_at,
     ...Object.fromEntries(Object.keys(EMPTY_FLOW).map((k) => [k, b[k]])),
+    agreement_paid: agreementPaid(b),
     cancel_until: cancelUntil(b),
   };
 }
@@ -635,10 +636,66 @@ export function cancelBooking(token, bookingId) {
   return { ...bookingJson(b), payment };
 }
 
+function agreementDues(u) {
+  const { stamp_duty, registration_fee } = priceBreakdown(u);
+  const property_cost = propertyCost(u);
+  const ten_percent = roundHalfUp(property_cost / 10);
+  const agreement_amount = ten_percent - BOOKING_TOKEN;
+  const govt_charges = stamp_duty + registration_fee;
+  return {
+    property_cost, rera_percent: 10, ten_percent, token_paid: BOOKING_TOKEN, agreement_amount,
+    stamp_duty, registration_fee, govt_charges, total_to_pay: agreement_amount + govt_charges,
+  };
+}
+
+// The active booking, or the contract's error. buyerId = it must be this buyer's own.
+function activeBooking(bookingId, buyerId = null) {
+  const b = bookings.find((x) => x.id === Number(bookingId));
+  if (!b) fail('Booking not found');
+  if (buyerId !== null && b.buyer_id !== buyerId) fail('This is not your booking');
+  if (b.status === 'cancelled') fail('This booking is cancelled');
+  return b;
+}
+
+export function issueAllotment(token, bookingId) {
+  requireRole(token, ['admin']);
+  const b = activeBooking(bookingId);
+  if (b.stage !== 'token_paid') fail('The allotment letter is already issued');
+  const allotted_at = nowIso();
+  Object.assign(b, { stage: 'allotted', allotted_at, allotment_no: documentNo('AL', b.id, allotted_at) });
+  return bookingJson(b);
+}
+
+export function payAgreement(token, bookingId, reference) {
+  const user = requireRole(token, ['buyer']);
+  const b = activeBooking(bookingId, user.id);
+  if (b.stage === 'token_paid') fail('Wait for your allotment letter');
+  if (agreementPaid(b)) fail('Agreement amount already paid');
+  const reference_no = cleanReference(reference);
+  const dues = agreementDues(findUnit(b.unit_id));
+  return {
+    payments: [
+      recordPayment(b.id, 'agreement', 'buyer', dues.agreement_amount, reference_no),
+      recordPayment(b.id, 'govt_charges', 'buyer', dues.govt_charges, reference_no),
+    ],
+  };
+}
+
+export function registerAgreement(token, bookingId, registrationNo) {
+  requireRole(token, ['admin']);
+  const b = activeBooking(bookingId);
+  if (b.agreement_signed_at) fail('The agreement is already registered');
+  if (!agreementPaid(b)) fail('Buyer has not paid the agreement amount yet');
+  const agreement_registration_no = String(registrationNo || '').trim();
+  if (!agreement_registration_no) fail('registration_no is required');
+  Object.assign(b, { stage: 'agreement_signed', agreement_registration_no, agreement_signed_at: nowIso() });
+  return bookingJson(b);
+}
+
 export function getMyBooking(token) {
   const user = requireRole(token, ['buyer']);
   const mine = bookings.filter((b) => b.buyer_id === user.id);
-  if (mine.length === 0) return { booking: null, unit: null, demands: [], payments: [], summary: null };
+  if (mine.length === 0) return { booking: null, unit: null, demands: [], payments: [], agreement_dues: null, summary: null };
   const active = mine.filter((x) => x.status === 'confirmed');   // an active booking comes before a cancelled one
   const b = (active.length ? active : mine).reduce((a, c) => (c.booked_at > a.booked_at || (c.booked_at === a.booked_at && c.id > a.id) ? c : a));
   const u = findUnit(b.unit_id);
@@ -651,6 +708,7 @@ export function getMyBooking(token) {
     unit: unitJson(u),
     demands: ds,
     payments: clone(ps),
+    agreement_dues: agreementDues(u),
     summary: {
       total_price: priceBreakdown(u).total_price,
       paid_amount: ps.reduce((s, p) => s + p.amount, 0) + paidDemands,

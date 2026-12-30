@@ -27,6 +27,7 @@ def booking_to_json(row) -> dict:
         "status": row["status"],
         "booked_at": row["booked_at"],
         **{name: row[name] for name in FLOW_FIELDS},
+        "agreement_paid": bool(row["agreement_paid"]),
         "cancel_until": cancel_until(row),
     }
 

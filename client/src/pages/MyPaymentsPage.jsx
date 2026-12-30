@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { ArrowUpRight, Building2, CalendarDays, Wallet, KeyRound, ShieldCheck, Home } from 'lucide-react';
 import { decideVisit, getMilestones, getMyBooking, getProject, getSiteVisits, payDemand } from '../api/api.js';
 import { formatDate, formatRupees } from '../utils/format.js';
+import AgreementCard from '../components/AgreementCard.jsx';
 import CancelBooking from '../components/CancelBooking.jsx';
 import DemandCard from '../components/DemandCard.jsx';
 import PaymentList from '../components/PaymentList.jsx';
@@ -35,16 +36,8 @@ export default function MyPaymentsPage() {
     .then((list) => { setVisits(list); setVisitsError(''); })
     .catch((e) => setVisitsError(e.message)), []);
 
-  // Keep the visits fresh, so the "How was your visit?" card appears right after the check-in.
-  useEffect(() => {
-    loadVisits();
-    const timer = setInterval(loadVisits, 5000);
-    return () => clearInterval(timer);
-  }, [loadVisits]);
-
   const load = useCallback(async (quiet = false) => {
-    if (!quiet) setLoading(true);
-    setError('');
+    if (!quiet) { setLoading(true); setError(''); }
     try {
       const data = await getMyBooking();
       setMine(data);
@@ -56,13 +49,19 @@ export default function MyPaymentsPage() {
           .catch((e) => setMsError(e.message));
       }
     } catch (e) {
-      setError(e.message);
+      if (!quiet) setError(e.message);   // a failed background refresh keeps the page as it is
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => { load(); }, [load, attempt]);
+  // Refresh in the background, so the admin's check-in and letters appear without a reload.
+  useEffect(() => {
+    load();
+    loadVisits();
+    const timer = setInterval(() => { load(true); loadVisits(); }, 5000);
+    return () => clearInterval(timer);
+  }, [load, loadVisits, attempt]);
 
   async function pay(demand) {
     setPayingId(demand.id);
@@ -198,6 +197,8 @@ export default function MyPaymentsPage() {
             </div>
           )}
         </motion.div>
+
+        <AgreementCard booking={booking} dues={mine.agreement_dues} onPaid={() => load(true)} />
 
         <motion.div className="card receipts-card" {...rise(0.05)}>
           <h2 className="section-title-sm">Payments and <em>receipts</em></h2>

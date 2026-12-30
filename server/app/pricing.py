@@ -48,6 +48,23 @@ def property_cost(u) -> int:
     return p["base_price"] + p["floor_rise_charge"] + p["parking_charge"] + p["gst"]
 
 
+def agreement_dues(u) -> dict:
+    """What the buyer pays with the Agreement for Sale, and to whom (CONTRACT 10.4)."""
+    p = price_breakdown(u)
+    ours, government = agreement_amount(u), government_charges(u)
+    return {
+        "property_cost": property_cost(u),
+        "rera_percent": RERA_MAX_BEFORE_AGREEMENT,
+        "ten_percent": ours + BOOKING_TOKEN,
+        "token_paid": BOOKING_TOKEN,
+        "agreement_amount": ours,
+        "stamp_duty": p["stamp_duty"],
+        "registration_fee": p["registration_fee"],
+        "govt_charges": government,
+        "total_to_pay": ours + government,
+    }
+
+
 def government_charges(u) -> int:
     p = price_breakdown(u)
     return p["stamp_duty"] + p["registration_fee"]

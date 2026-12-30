@@ -10,7 +10,7 @@ from app.db import get_db, now_iso, transaction
 from app.eligibility import booking_eligibility, ensure_can_book
 from app.errors import api_error
 from app.payments import cancel_until, clean_reference, document_no, load_payments, record_payment
-from app.pricing import total_price
+from app.pricing import agreement_amount, agreement_dues, government_charges, total_price
 from app.routers.payment_demands import load_demands
 from app.routers.units import free_unit, unit_to_json
 from app.security import require_role
@@ -35,6 +35,31 @@ class BookingCreate(BaseModel):
     co_owner_name: str | None = None
     visit_needs: list[str] | None = None
     token_reference: str | None = None  # UTR of the fixed token; the amount is never sent
+
+
+class AgreementPayment(BaseModel):
+    reference_no: str | None = None
+
+
+class Agreement(BaseModel):
+    registration_no: str | None = None
+
+
+def get_booking(conn: sqlite3.Connection, booking_id: int, buyer_id: int | None = None):
+    """The booking or a 404. With buyer_id it must be that buyer's own booking."""
+    booking = conn.execute(BOOKING_SQL + "WHERE b.id = ?", (booking_id,)).fetchone()
+    if booking is None:
+        api_error(404, "Booking not found")
+    if buyer_id is not None and booking["buyer_id"] != buyer_id:
+        api_error(403, "This is not your booking")
+    return booking
+
+
+def get_active_booking(conn: sqlite3.Connection, booking_id: int, buyer_id: int | None = None):
+    booking = get_booking(conn, booking_id, buyer_id)
+    if booking["status"] == "cancelled":
+        api_error(409, "This booking is cancelled")
+    return booking
 
 
 @router.post("", status_code=201)
@@ -106,11 +131,7 @@ def cancel_booking(
 ):
     """Full token refund within 15 days and before the agreement."""
     with transaction(conn):
-        booking = conn.execute(BOOKING_SQL + "WHERE b.id = ?", (booking_id,)).fetchone()
-        if booking is None:
-            api_error(404, "Booking not found")
-        if booking["buyer_id"] != user["id"]:
-            api_error(403, "This is not your booking")
+        booking = get_booking(conn, booking_id, user["id"])
         if booking["status"] == "cancelled":
             api_error(409, "This booking is already cancelled")
         if cancel_until(booking) is None:
@@ -125,8 +146,80 @@ def cancel_booking(
         # The buyer sends no UTR for money they get back, so we make the reference ourselves.
         refund = record_payment(conn, booking_id, "refund", "buyer", -booking["token_amount"],
                                 f"REFUND{now[:10].replace('-', '')}{booking_id:06d}", paid_at=now)
-        booking = conn.execute(BOOKING_SQL + "WHERE b.id = ?", (booking_id,)).fetchone()
+        booking = get_booking(conn, booking_id)
     return {**booking_to_json(booking), "payment": refund}
+
+
+@router.post("/{booking_id}/allotment")
+def issue_allotment(
+    booking_id: int,
+    user: dict = Depends(require_role("admin")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    # A booking cannot exist without its paid token, so only the stage has to be checked.
+    with transaction(conn):
+        booking = get_active_booking(conn, booking_id)
+        if booking["stage"] != "token_paid":
+            api_error(409, "The allotment letter is already issued")
+        now = now_iso()
+        conn.execute(
+            "UPDATE bookings SET stage = 'allotted', allotment_no = ?, allotted_at = ? WHERE id = ?",
+            (document_no("AL", booking_id, now), now, booking_id),
+        )
+        booking = get_booking(conn, booking_id)
+    return booking_to_json(booking)
+
+
+@router.post("/{booking_id}/agreement-payment", status_code=201)
+def pay_agreement(
+    booking_id: int,
+    body: AgreementPayment,
+    user: dict = Depends(require_role("buyer")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    """Two payments in one step: the rest of the 10% to Aashray, stamp duty + registration to the government."""
+    with transaction(conn):
+        booking = get_active_booking(conn, booking_id, user["id"])
+        if booking["stage"] == "token_paid":
+            api_error(409, "Wait for your allotment letter")
+        if booking["agreement_paid"]:
+            api_error(409, "Agreement amount already paid")
+        reference_no = clean_reference(body.reference_no)
+        unit = conn.execute("SELECT * FROM units WHERE id = ?", (booking["unit_id"],)).fetchone()
+        now = now_iso()
+        payments = [
+            record_payment(conn, booking_id, kind, "buyer", amount, reference_no, paid_at=now)
+            for kind, amount in (
+                ("agreement", agreement_amount(unit)),
+                ("govt_charges", government_charges(unit)),
+            )
+        ]
+    return {"payments": payments}
+
+
+@router.post("/{booking_id}/agreement")
+def register_agreement(
+    booking_id: int,
+    body: Agreement,
+    user: dict = Depends(require_role("admin")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    with transaction(conn):
+        booking = get_active_booking(conn, booking_id)
+        if booking["agreement_signed_at"]:
+            api_error(409, "The agreement is already registered")
+        if not booking["agreement_paid"]:
+            api_error(409, "Buyer has not paid the agreement amount yet")
+        registration_no = (body.registration_no or "").strip()
+        if not registration_no:
+            api_error(400, "registration_no is required")
+        conn.execute(
+            "UPDATE bookings SET stage = 'agreement_signed', agreement_registration_no = ?, "
+            "agreement_signed_at = ? WHERE id = ?",
+            (registration_no, now_iso(), booking_id),
+        )
+        booking = get_booking(conn, booking_id)
+    return booking_to_json(booking)
 
 
 @router.get("/eligibility")
@@ -151,7 +244,8 @@ def my_booking(
         (user["id"],),
     ).fetchone()
     if booking is None:
-        return {"booking": None, "unit": None, "demands": [], "payments": [], "summary": None}
+        return {"booking": None, "unit": None, "demands": [], "payments": [],
+                "agreement_dues": None, "summary": None}
     unit = conn.execute("SELECT * FROM units WHERE id = ?", (booking["unit_id"],)).fetchone()
     demands = load_demands(conn, booking["id"])
     payments = load_payments(conn, booking["id"])
@@ -161,6 +255,7 @@ def my_booking(
         "unit": unit_to_json(unit),
         "demands": demands,
         "payments": payments,
+        "agreement_dues": agreement_dues(unit),
         "summary": {
             "total_price": total_price(unit),
             "paid_amount": sum(p["amount"] for p in payments) + paid,

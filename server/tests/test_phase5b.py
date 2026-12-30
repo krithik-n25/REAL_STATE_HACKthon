@@ -244,3 +244,92 @@ def test_seeded_bookings_follow_the_real_flow(client, db, arjun):
     assert (b["payment_plan"], b["bank_name"], b["loan_amount"], b["interest_rate"], b["tenure_years"]) == (
         "home_loan", "HDFC Bank", 4030400, 8.5, 20)
     assert all(b[k] for k in ("allotment_no", "agreement_registration_no", "sanction_reference"))
+
+
+# ---------- Part 3: allotment letter + Agreement for Sale ----------
+# A-201: property cost 5017000 -> 10% = 501700, minus the token = 450700.
+def allot(client, who, booking_id):
+    return client.post(f"/api/bookings/{booking_id}/allotment", headers=who)
+
+
+def pay_agreement(client, who, booking_id, reference_no=UTR):
+    return client.post(f"/api/bookings/{booking_id}/agreement-payment",
+                       json={"reference_no": reference_no}, headers=who)
+
+
+def register(client, who, booking_id, registration_no="AHM/2026/4471"):
+    return client.post(f"/api/bookings/{booking_id}/agreement",
+                       json={"registration_no": registration_no}, headers=who)
+
+
+def test_from_token_to_registered_agreement(client, riya, admin, booked):
+    booking_id = booked["id"]
+    assert_error(pay_agreement(client, riya, booking_id), 409, "Wait for your allotment letter")
+    assert_error(register(client, admin, booking_id), 409, "Buyer has not paid the agreement amount yet")
+
+    r = allot(client, admin, booking_id)
+    b = r.json()
+    assert (r.status_code, b["stage"], b["agreement_paid"]) == (200, "allotted", False)
+    assert b["allotment_no"] == f"AAS/AL/{b['allotted_at'][:4]}/{booking_id:04d}"
+    assert b["cancel_until"] == booked["cancel_until"]  # still free to cancel
+    assert_error(allot(client, admin, booking_id), 409, "The allotment letter is already issued")
+    assert_error(register(client, admin, booking_id), 409, "Buyer has not paid the agreement amount yet")
+
+    assert mine(client, riya)["agreement_dues"] == {
+        "property_cost": 5017000, "rera_percent": 10, "ten_percent": 501700, "token_paid": 51000,
+        "agreement_amount": 450700, "stamp_duty": 234710, "registration_fee": 47900,
+        "govt_charges": 282610, "total_to_pay": 733310,
+    }
+    r = pay_agreement(client, riya, booking_id)
+    assert r.status_code == 201
+    ours, government = r.json()["payments"]
+    assert (ours["kind"], ours["payer"], ours["amount"]) == ("agreement", "buyer", 450700)
+    assert (government["kind"], government["payer"], government["amount"]) == ("govt_charges", "buyer", 282610)
+    assert ours["receipt_no"] != government["receipt_no"]
+    assert_error(pay_agreement(client, riya, booking_id), 409, "Agreement amount already paid")
+
+    after = mine(client, riya)
+    assert (after["booking"]["agreement_paid"], after["booking"]["cancel_until"]) == (True, None)
+    to_aashray = sum(p["amount"] for p in after["payments"] if p["kind"] != "govt_charges")
+    assert to_aashray == 501700  # exactly the RERA limit before the agreement
+    assert_error(cancel(client, riya, booking_id), 409, NO_REFUND)
+
+    for empty in (None, "", "  "):
+        assert_error(register(client, admin, booking_id, empty), 400, "registration_no is required")
+    r = register(client, admin, booking_id, " AHM/2026/4471 ")
+    b = r.json()
+    assert (r.status_code, b["stage"], b["agreement_registration_no"]) == (
+        200, "agreement_signed", "AHM/2026/4471")
+    assert b["agreement_signed_at"].endswith("Z")
+    assert_error(register(client, admin, booking_id), 409, "The agreement is already registered")
+    assert_error(allot(client, admin, booking_id), 409, "The allotment letter is already issued")
+    assert_error(pay_agreement(client, riya, booking_id), 409, "Agreement amount already paid")
+
+
+def test_agreement_bad_reference_saves_nothing(client, riya, admin, booked):
+    allot(client, admin, booked["id"])
+    for bad in (None, "", "SHORT1", "HDFC-2612-300012"):
+        assert_error(pay_agreement(client, riya, booked["id"], bad), 400, BAD_UTR)
+    assert [p["kind"] for p in mine(client, riya)["payments"]] == ["token"]
+
+
+def test_agreement_roles(client, riya, arjun, engineer, admin, booked):
+    booking_id = booked["id"]
+    for who in (riya, engineer):
+        assert_error(allot(client, who, booking_id), 403, NOT_ALLOWED)
+        assert_error(register(client, who, booking_id), 403, NOT_ALLOWED)
+    for who in (admin, engineer):
+        assert_error(pay_agreement(client, who, booking_id), 403, NOT_ALLOWED)
+    assert_error(pay_agreement(client, arjun, booking_id), 403, "This is not your booking")
+    assert_error(pay_agreement(client, riya, 999), 404, "Booking not found")
+    assert_error(allot(client, admin, 999), 404, "Booking not found")
+    assert_error(register(client, admin, 999), 404, "Booking not found")
+
+
+def test_cancelled_booking_stops_here(client, riya, admin, booked):
+    booking_id = booked["id"]
+    allot(client, admin, booking_id)
+    assert cancel(client, riya, booking_id).status_code == 200  # an allotment letter alone is no agreement
+    for r in (allot(client, admin, booking_id), pay_agreement(client, riya, booking_id),
+              register(client, admin, booking_id)):
+        assert_error(r, 409, "This booking is cancelled")

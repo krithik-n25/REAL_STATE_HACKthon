@@ -7,6 +7,7 @@ import { ArrowUpRight, Building2, Plus, X, Send, ShieldCheck, Info, Phone, Calen
 import { checkInVisit, createPaymentDemand, getAllBookings, getMilestones, getPaymentDemands, getSiteVisits } from '../api/api.js';
 import { formatDate, formatRupees } from '../utils/format.js';
 import { stageLabel } from '../utils/booking.js';
+import BookingSteps from '../components/BookingSteps.jsx';
 import DemandCard from '../components/DemandCard.jsx';
 import VisitList from '../components/VisitList.jsx';
 import SummaryCards from '../components/SummaryCards.jsx';
@@ -43,11 +44,12 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [selected, setSelected] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const selected = bookings.find((b) => b.id === selectedId) || null;
   const [summaryProject, setSummaryProject] = useState(1);
   const [summaryKey, setSummaryKey] = useState(0);
   const refreshSummary = useCallback(() => setSummaryKey((n) => n + 1), []);
-  const close = useCallback(() => { setSelected(null); refreshSummary(); }, [refreshSummary]);
+  const close = useCallback(() => { setSelectedId(null); refreshSummary(); }, [refreshSummary]);
   const [tab, setTab] = useState('bookings');
   const [visits, setVisits] = useState([]);
   const [visitsLoading, setVisitsLoading] = useState(false);
@@ -85,8 +87,17 @@ export default function AdminPage() {
       .then((list) => { if (!cancelled) setBookings(list); })
       .catch((e) => { if (!cancelled) setError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+    // Refresh in the background, so a buyer's payment shows up without a reload.
+    const timer = setInterval(() => {
+      getAllBookings().then((list) => { if (!cancelled) setBookings(list); }).catch(() => { /* next time */ });
+    }, 5000);
+    return () => { cancelled = true; clearInterval(timer); };
   }, [attempt]);
+
+  // POST answers with the booking without project_id, so it is merged into the list item.
+  const updateBooking = useCallback((updated) => {
+    setBookings((list) => list.map((b) => (b.id === updated.id ? { ...b, ...updated } : b)));
+  }, []);
 
   return (
     <section className="section p3-page">
@@ -185,8 +196,8 @@ export default function AdminPage() {
                   <tr
                     key={b.id}
                     className={selected && selected.id === b.id ? 'is-active' : ''}
-                    onClick={() => setSelected(b)}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(b); } }}
+                    onClick={() => setSelectedId(b.id)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(b.id); } }}
                     tabIndex={0}
                     aria-label={`Open booking ${b.unit_no} by ${b.buyer_name}`}
                   >
@@ -213,7 +224,7 @@ export default function AdminPage() {
 
       {createPortal(
         <AnimatePresence>
-          {selected && <BookingDrawer key={selected.id} booking={selected} onClose={close} onChanged={refreshSummary} />}
+          {selected && <BookingDrawer key={selected.id} booking={selected} onClose={close} onChanged={refreshSummary} onBooking={updateBooking} />}
         </AnimatePresence>,
         document.body,
       )}
@@ -222,7 +233,7 @@ export default function AdminPage() {
 }
 
 // Side drawer: one booking → its project's milestones + the demands already raised.
-function BookingDrawer({ booking, onClose, onChanged }) {
+function BookingDrawer({ booking, onClose, onChanged, onBooking }) {
   const [milestones, setMilestones] = useState([]);
   const [demands, setDemands] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -300,6 +311,7 @@ function BookingDrawer({ booking, onClose, onChanged }) {
         </div>
 
         <div className="drawer-body">
+          {!cancelled && <BookingSteps booking={booking} onBooking={onBooking} />}
           {cancelled
             ? <p>This booking was cancelled on {formatDate(booking.cancelled_at)}. The token of {formatRupees(booking.token_amount)} is refunded and the flat is free again.</p>
             : <p className="p3-hint"><ShieldCheck size={15} /> Demands are allowed only after the site engineer uploads photo proof.</p>}

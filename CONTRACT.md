@@ -816,3 +816,36 @@ cancelling is not possible.
 
 Seed: every seeded booking has stage "plan_selected" with token, agreement and government payments.
 Arjun: home loan, HDFC Bank, 80% of the property cost, 8.5%, 20 years. Offline buyer: plan "self".
+
+### 10.4 Allotment letter and Agreement for Sale
+Steps: admin issues the allotment letter → buyer pays the agreement amount and the government charges in one step →
+admin enters the registration number. Token + agreement amount = exactly 10% of property_cost, the RERA limit
+before a registered agreement. Government charges are recorded separately and never count towards the 10%.
+
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| POST | /api/bookings/{id}/allotment | A | – | 200 Booking (stage "allotted", allotment_no, allotted_at) | 404 "Booking not found" · 409 "The allotment letter is already issued" |
+| POST | /api/bookings/{id}/agreement-payment | B (own) | {"reference_no": "HDFC26123000012345"} | 201 {"payments": [Payment kind "agreement", Payment kind "govt_charges"]} | 404 "Booking not found" · 403 "This is not your booking" · 409 "Wait for your allotment letter" · 409 "Agreement amount already paid" · 400 "Enter a valid UTR / reference number (12–22 letters or digits)" |
+| POST | /api/bookings/{id}/agreement | A | {"registration_no": "AHM/2026/4471"} | 200 Booking (stage "agreement_signed", agreement_registration_no, agreement_signed_at) | 404 "Booking not found" · 409 "The agreement is already registered" · 409 "Buyer has not paid the agreement amount yet" · 400 "registration_no is required" |
+
+All three: 409 "This booking is cancelled".
+The planned error "Allotment can be issued only after the token is paid" is not needed: a booking cannot exist
+without its paid token (both are saved in one transaction).
+
+- Booking gets "agreement_paid": true / false.
+- GET /api/bookings/mine gets "agreement_dues" (null without a booking):
+```json
+{
+  "property_cost": 5017000, "rera_percent": 10, "ten_percent": 501700, "token_paid": 51000,
+  "agreement_amount": 450700, "stamp_duty": 234710, "registration_fee": 47900,
+  "govt_charges": 282610, "total_to_pay": 733310
+}
+```
+
+| api.js function | Input | Output | Endpoint |
+|---|---|---|---|
+| issueAllotment(bookingId) | number | Booking | POST /api/bookings/{id}/allotment |
+| payAgreement(bookingId, referenceNo) | number, string | Payment[] (data.payments) | POST /api/bookings/{id}/agreement-payment |
+| registerAgreement(bookingId, registrationNo) | number, string | Booking | POST /api/bookings/{id}/agreement |
+
+My Home and the admin booking list refresh every 5 seconds, so each side sees the other's step without a reload.

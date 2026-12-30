@@ -29,3 +29,26 @@
 .chip.chip--cancelled { background: color-mix(in srgb, var(--danger) 14%, var(--bg)); color: var(--danger); }
 .card.receipts-card { padding: 1.8rem; margin-bottom: 1.2rem; }
 .receipts-card .section-title-sm { font-size: 1.3rem; margin-bottom: 0.8rem; }
+
+/* ---------- allotment + agreement ---------- */
+.receipts-card > * + * { margin-top: 1rem; }
+.receipts-card .payment-list { margin-top: 0; }
+.dues-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 1rem; }
+.dues { padding: 1.2rem; border-radius: var(--radius-sm); background: var(--bg-soft); }
+.dues h3 { display: flex; align-items: center; gap: 0.45rem; margin-bottom: 0.9rem; font-size: 1.05rem; }
+.dues h3 svg { color: var(--accent-deep); }
+.receipt-rows .is-total { border-bottom: 0; padding-bottom: 0; }
+.receipt-rows .is-total dt { color: var(--color-text); font-weight: 500; }
+.receipt-rows .is-total dd { font-size: 1.15rem; }
+.token-box .btn { align-self: flex-start; }
+
+/* ---------- stepper ---------- */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.9rem; }
+.steps li { display: grid; grid-template-columns: 30px 1fr; gap: 0.8rem; color: var(--color-muted); }
+.steps li.is-done, .steps li.is-current { color: var(--color-text); }
+.steps li > div { padding-top: 0.2rem; }
+.steps .btn, .steps .raise-row { margin-top: 0.5rem; }
+.steps .raise-row .btn { margin-top: 0; }
+.steps-dot { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--bg-soft); font-size: 0.85rem; font-weight: 600; }
+.steps li.is-done .steps-dot { background: color-mix(in srgb, var(--success) 20%, var(--bg)); }
+.steps li.is-current .steps-dot { background: var(--accent); }
