@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
-import { X, ArrowUpDown, Accessibility, HeartHandshake, ArrowUpRight, Box, Compass, LogIn } from 'lucide-react';
+import { X, ArrowUpDown, Accessibility, HeartHandshake, ArrowUpRight, Box, Compass, LogIn, CalendarDays } from 'lucide-react';
 import { getUnit } from '../api/api.js';
 import { capitalize, floorLabel, STATUS_LABEL } from '../utils/format.js';
 import PriceBreakdown from './PriceBreakdown.jsx';
@@ -11,6 +11,7 @@ import ReadAloudButton from './ReadAloudButton.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSeniorMode } from '../context/SeniorModeContext.jsx';
 import { isMyHold } from '../utils/myHolds.js';
+import SiteVisitForm from './SiteVisitForm.jsx';
 
 // The Honest Flat Card. Fetches GET /api/units/{id} whenever the selected flat
 // (or its live status from polling) changes.
@@ -23,6 +24,7 @@ export default function FlatPanel({ unitId, liveStatus, onClose }) {
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const [showInterior, setShowInterior] = useState(false);
+  const [showVisit, setShowVisit] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,6 +39,7 @@ export default function FlatPanel({ unitId, liveStatus, onClose }) {
   }, [unitId, liveStatus, reload]);
 
   const closeInterior = useCallback(() => setShowInterior(false), []);
+  const closeVisit = useCallback(() => setShowVisit(false), []);
 
   const unit = data && data.unit.id === unitId ? data.unit : null;
   const breakdown = unit ? data.price_breakdown : null;
@@ -164,9 +167,24 @@ export default function FlatPanel({ unitId, liveStatus, onClose }) {
                 Only buyers can book
               </button>
             )}
+            {/* Site visit (Phase 4): buyers book it, guests are asked to log in, engineer/admin don't see it. */}
+            {role === 'buyer' && (
+              <button type="button" className="btn btn-outline btn-block flat-visit-btn" onClick={() => setShowVisit(true)}>
+                <CalendarDays size={17} /> Book a site visit
+              </button>
+            )}
+            {role === 'guest' && (
+              <button type="button" className="btn btn-outline btn-block flat-visit-btn" onClick={() => navigate(`/login/buyer?next=${encodeURIComponent('/#explore')}`)}>
+                <CalendarDays size={17} /> Login as buyer to book a visit
+              </button>
+            )}
           </div>
         </div>
       )}
+
+      <AnimatePresence>
+        {showVisit && unit && <SiteVisitForm key="visit" unit={unit} onClose={closeVisit} />}
+      </AnimatePresence>
 
       <AnimatePresence>
         {showInterior && unit && (

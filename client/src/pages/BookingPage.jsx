@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useSeniorMode } from '../context/SeniorModeContext.jsx';
 import PriceBreakdown from '../components/PriceBreakdown.jsx';
 import HoldCountdown from '../components/HoldCountdown.jsx';
+import CoOwnerHint from '../components/CoOwnerHint.jsx';
 import '../styles/phase3.css';
 
 // visit_needs values (CONTRACT 2) + the words the buyer sees.
@@ -338,6 +339,9 @@ export default function BookingPage() {
               <span className="field-label">Co-owner name (optional)</span>
               <input className="input--box" value={form.co_owner_name} onChange={(e) => setField('co_owner_name', e.target.value)} />
             </label>
+            <div className="field--wide">
+              <CoOwnerHint name={form.co_owner_name} />
+            </div>
             <label className={`field field--wide ${show('token_amount') ? 'has-error' : ''}`}>
               <span className="field-label">Token amount *</span>
               <span className="rupee-wrap">

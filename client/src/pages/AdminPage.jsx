@@ -3,10 +3,14 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { ArrowUpRight, Building2, Plus, X, Send, ShieldCheck, Info, Phone, CalendarDays, Users } from 'lucide-react';
-import { createPaymentDemand, getAllBookings, getMilestones, getPaymentDemands } from '../api/api.js';
+import { ArrowUpRight, Building2, Plus, X, Send, ShieldCheck, Info, Phone, CalendarDays, Users, ClipboardList, MapPinCheck } from 'lucide-react';
+import { checkInVisit, createPaymentDemand, getAllBookings, getMilestones, getPaymentDemands, getSiteVisits } from '../api/api.js';
 import { formatDate, formatRupees } from '../utils/format.js';
 import DemandCard from '../components/DemandCard.jsx';
+import VisitList from '../components/VisitList.jsx';
+import SummaryCards from '../components/SummaryCards.jsx';
+import ProjectPicker from '../components/ProjectPicker.jsx';
+import '../styles/phase4.css';
 import '../styles/phase3.css';
 
 const NEED_LABEL = {
@@ -35,7 +39,38 @@ export default function AdminPage() {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState(null);
-  const close = useCallback(() => setSelected(null), []);
+  const [summaryProject, setSummaryProject] = useState(1);
+  const [summaryKey, setSummaryKey] = useState(0);
+  const refreshSummary = useCallback(() => setSummaryKey((n) => n + 1), []);
+  const close = useCallback(() => { setSelected(null); refreshSummary(); }, [refreshSummary]);
+  const [tab, setTab] = useState('bookings');
+  const [visits, setVisits] = useState([]);
+  const [visitsLoading, setVisitsLoading] = useState(false);
+  const [visitsError, setVisitsError] = useState('');
+
+  const loadVisits = useCallback(async (quiet = false) => {
+    if (!quiet) setVisitsLoading(true);
+    setVisitsError('');
+    try {
+      setVisits(await getSiteVisits());
+    } catch (e) {
+      setVisitsError(e.message);
+    } finally {
+      setVisitsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { if (tab === 'visits') loadVisits(); }, [tab, loadVisits]);
+
+  async function checkIn(v, otp) {
+    try {
+      await checkInVisit(v.id, otp);
+      toast.success('Visit verified ✅');
+      await loadVisits(true);
+    } catch (e) {
+      toast.error(e.message);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -57,7 +92,15 @@ export default function AdminPage() {
         <p className="section-lead">All bookings, milestones and payment demands in one calm place.</p>
       </div>
 
-      <motion.div {...rise()}>
+      <motion.div className="card summary-panel" {...rise()}>
+        <div className="summary-panel-head">
+          <h2 className="section-title-sm" style={{ fontSize: '1.3rem', margin: 0 }}>At a <em>glance</em></h2>
+          <ProjectPicker value={summaryProject} onChange={setSummaryProject} />
+        </div>
+        <SummaryCards projectId={summaryProject} refreshKey={summaryKey} />
+      </motion.div>
+
+      <motion.div {...rise(0.05)}>
         <Link to="/admin/add-building" className="card admin-action admin-top">
           <span className="admin-action-icon"><Building2 size={26} /></span>
           <span className="admin-action-text">
@@ -68,6 +111,34 @@ export default function AdminPage() {
         </Link>
       </motion.div>
 
+      <div className="segmented glass-pill desk-tabs" role="tablist" aria-label="Admin desk" style={{ marginBottom: '1rem' }}>
+        <button type="button" role="tab" aria-selected={tab === 'bookings'} className={tab === 'bookings' ? 'active' : ''} onClick={() => setTab('bookings')}>
+          <ClipboardList size={15} /> Bookings
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'visits'} className={tab === 'visits' ? 'active' : ''} onClick={() => setTab('visits')}>
+          <MapPinCheck size={15} /> Site visits
+        </button>
+      </div>
+
+      {tab === 'visits' && (
+        <motion.div className="card table-card" {...rise()}>
+          <div className="table-card-head">
+            <h2 className="section-title-sm" style={{ fontSize: '1.3rem', margin: 0 }}>Site <em>visits</em></h2>
+            <p className="p3-hint"><ShieldCheck size={15} /> A verified visit proves the buyer really came – no fake visit claims.</p>
+          </div>
+          {visitsLoading && <div className="center-state"><div className="spinner" /><p className="muted">Loading visits…</p></div>}
+          {!visitsLoading && visitsError && (
+            <div className="error-box" style={{ margin: '0 1rem' }}>
+              <p>{visitsError}</p>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => loadVisits()}>Try again</button>
+            </div>
+          )}
+          {!visitsLoading && !visitsError && visits.length === 0 && <p className="muted" style={{ padding: '1rem' }}>No site visits booked yet.</p>}
+          {!visitsLoading && !visitsError && visits.length > 0 && <VisitList visits={visits} onCheckIn={checkIn} />}
+        </motion.div>
+      )}
+
+      {tab === 'bookings' && (
       <motion.div className="card table-card" {...rise(0.1)}>
         <div className="table-card-head">
           <h2 className="section-title-sm" style={{ fontSize: '1.3rem', margin: 0 }}>All <em>bookings</em></h2>
@@ -124,10 +195,11 @@ export default function AdminPage() {
           </div>
         )}
       </motion.div>
+      )}
 
       {createPortal(
         <AnimatePresence>
-          {selected && <BookingDrawer key={selected.id} booking={selected} onClose={close} />}
+          {selected && <BookingDrawer key={selected.id} booking={selected} onClose={close} onChanged={refreshSummary} />}
         </AnimatePresence>,
         document.body,
       )}
@@ -136,7 +208,7 @@ export default function AdminPage() {
 }
 
 // Side drawer: one booking → its project's milestones + the demands already raised.
-function BookingDrawer({ booking, onClose }) {
+function BookingDrawer({ booking, onClose, onChanged }) {
   const [milestones, setMilestones] = useState([]);
   const [demands, setDemands] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -177,6 +249,7 @@ function BookingDrawer({ booking, onClose }) {
         due_date: day ? `${day}T00:00:00Z` : '',
       });
       toast.success(`Demand of ${formatRupees(d.amount)} sent to the buyer`);
+      onChanged();
       await load(true);
     } catch (e) {
       toast.error(e.message, { duration: 5000 });

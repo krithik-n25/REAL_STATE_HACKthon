@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { MapPin, CalendarDays } from 'lucide-react';
+import { MapPin, CalendarDays, Hammer } from 'lucide-react';
 import { getProject, getUnits } from '../api/api.js';
 import { formatDate } from '../utils/format.js';
 import Hero from '../components/Hero.jsx';
@@ -11,6 +11,7 @@ import FlatTypes from '../components/FlatTypes.jsx';
 import Tower3D from '../components/tower/Tower3D.jsx';
 import ProjectPicker from '../components/ProjectPicker.jsx';
 import FilterBar from '../components/FilterBar.jsx';
+import AIChatBox from '../components/AIChatBox.jsx';
 
 const DEFAULT_PROJECT_ID = 1;
 const POLL_MS = 4000;
@@ -102,6 +103,7 @@ export default function TowerPage() {
                   <h3 className="project-name">{project.name}</h3>
                   <p className="project-meta"><MapPin size={15} /> {project.location}</p>
                   <p className="project-meta"><CalendarDays size={15} /> Possession {formatDate(project.possession_date)}</p>
+                  <p className="project-meta"><Hammer size={15} /> Built: {Math.min(project.built_floors, project.floors_per_tower)} of {project.floors_per_tower} floors</p>
                   <p className="project-meta muted small">
                     {plural(project.towers.length, 'tower')} · {plural(project.floors_per_tower, 'floor')} · {plural(project.units_per_floor, 'flat')} per floor
                   </p>
@@ -110,7 +112,7 @@ export default function TowerPage() {
             </div>
             <div className="card">
               <p className="eyebrow">Live status</p>
-              <Legend counts={counts} />
+              <Legend counts={counts} ghost={!!project && project.id === projectId && project.built_floors < project.floors_per_tower} />
               <p className="muted small live-note"><span className="live-pulse" /> Updates every 4 seconds</p>
             </div>
             <div className="filters-slot">
@@ -149,6 +151,10 @@ export default function TowerPage() {
                 builtFloors={project ? project.built_floors : null}
                 project={project && project.id === projectId ? project : null}
               />
+            )}
+            {/* Ask Aashray: its answer glows in 3D. The AI and the FilterBar share highlightIds – the last one to run wins. */}
+            {!loading && !error && (
+              <AIChatBox projectId={projectId} units={units} onHighlight={setHighlightIds} onSelectUnit={setSelectedId} />
             )}
           </div>
 

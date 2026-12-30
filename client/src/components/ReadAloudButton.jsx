@@ -60,7 +60,7 @@ export function flatSpeech(unit, total, lang) {
 }
 
 // Voices load late in some browsers – wait a moment for them.
-function loadVoices() {
+export function loadVoices() {
   const now = window.speechSynthesis.getVoices();
   if (now.length) return Promise.resolve(now);
   return new Promise((resolve) => {
@@ -70,7 +70,7 @@ function loadVoices() {
   });
 }
 
-function findVoice(voices, tag) {
+export function findVoice(voices, tag) {
   const norm = (s) => (s || '').replace('_', '-').toLowerCase();
   const lang = tag.slice(0, 2);
   return voices.find((v) => norm(v.lang) === tag.toLowerCase()) || voices.find((v) => norm(v.lang).startsWith(lang));
