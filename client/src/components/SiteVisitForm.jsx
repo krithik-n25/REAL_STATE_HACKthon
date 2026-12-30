@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
-import { X, CalendarDays, Clock, KeyRound, Accessibility, Car, Languages, HeartHandshake, MapPin } from 'lucide-react';
+import { X, CalendarDays, Clock, Accessibility, Car, Languages, HeartHandshake, MapPin } from 'lucide-react';
 import { createSiteVisit } from '../api/api.js';
 import { formatDate } from '../utils/format.js';
 import { useSeniorMode } from '../context/SeniorModeContext.jsx';
+import TokenQuestion from './TokenQuestion.jsx';
+import VisitOtp from './VisitOtp.jsx';
 import '../styles/phase3.css';
 import '../styles/phase4.css';
 
@@ -26,7 +28,7 @@ function tomorrow() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-// Modal: pick a day + slot (+ any help needed) → POST /api/site-visits → big OTP card.
+// Modal: pick a day + slot (+ any help needed) → POST /api/site-visits → OTP → book with a token or skip.
 export default function SiteVisitForm({ unit, onClose }) {
   const { senior } = useSeniorMode();
   const [date, setDate] = useState(tomorrow);
@@ -80,25 +82,25 @@ export default function SiteVisitForm({ unit, onClose }) {
         <header className="modal-head">
           <div>
             <p className="eyebrow">Free site visit · {unit.unit_no}</p>
-            <h2 className="modal-title">{visit ? <>You're <em>booked</em></> : <>Visit your <em>home</em></>}</h2>
+            <h2 className="modal-title">{visit?.otp_skipped ? <>Book your <em>flat</em></> : visit ? <>Your visit is <em>booked</em></> : <>Visit your <em>home</em></>}</h2>
           </div>
           <button type="button" className="icon-btn glass-circle" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </header>
 
         {visit ? (
           <div className="otp-done">
-            <div className="otp-card">
-              <span className="otp-label"><KeyRound size={16} /> Your visit OTP</span>
-              <span className="otp-code" aria-label={`OTP ${visit.otp.split('').join(' ')}`}>{visit.otp}</span>
-              <span className="otp-hint">Show this at the site</span>
-            </div>
             <div className="otp-facts">
               <span><MapPin size={15} /> Flat {visit.unit_no || unit.unit_no}</span>
               <span><CalendarDays size={15} /> {visitDay(visit.visit_at)}</span>
               <span><Clock size={15} /> {visitSlot(visit.visit_at)}</span>
             </div>
-            <p className="muted small">You'll also find it in My Home → My site visits. After the visit, tell us there if you liked it.</p>
-            <button type="button" className="btn btn-primary btn-block" onClick={onClose}>Done</button>
+            {visit.otp_skipped ? <TokenQuestion visit={visit} unitId={unit.id} onSkip={onClose} /> : (
+              <>
+                <VisitOtp visit={visit} onSkipped={setVisit} />
+                <button type="button" className="btn btn-primary btn-block" onClick={onClose}>Keep the OTP for my visit</button>
+                <p className="muted small">You'll also find it in My Home → My site visits.</p>
+              </>
+            )}
           </div>
         ) : (
           <form className="visit-form" onSubmit={submit} noValidate>

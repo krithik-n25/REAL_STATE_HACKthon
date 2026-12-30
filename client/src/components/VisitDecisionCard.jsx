@@ -2,16 +2,26 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Clock } from 'lucide-react';
 import { visitDay } from './SiteVisitForm.jsx';
+import TokenQuestion from './TokenQuestion.jsx';
 import '../styles/phase5b.css';
 
-// Shown after the admin verified the visit: the buyer's "yes" opens booking in that building.
-// onDecide(visit, decision) must return a promise.
-export default function VisitDecisionCard({ visit, onDecide }) {
+// Shown after the visit is verified, or its OTP skipped: the buyer's "yes" opens booking in that building.
+// onDecide(visit, decision) must return a promise. onSkip() runs after "Skip for now".
+export default function VisitDecisionCard({ visit, onDecide, onSkip }) {
   const [busy, setBusy] = useState('');
 
   async function answer(decision) {
     setBusy(decision);
     try { await onDecide(visit, decision); } finally { setBusy(''); }
+  }
+
+  if (visit.otp_skipped) {
+    return (
+      <article className="card visit-ask">
+        <p className="eyebrow">OTP skipped · {visit.project_name}, {visit.unit_no}</p>
+        <TokenQuestion visit={visit} onSkip={onSkip} />
+      </article>
+    );
   }
 
   return (

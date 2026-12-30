@@ -344,7 +344,7 @@ def test_book_visit(client, riya):
         "id": 2, "buyer_id": 1, "buyer_name": "Riya Patel", "unit_id": 9, "unit_no": "A-201",
         "project_id": 1, "project_name": "Aashray Residency",
         "visit_at": SLOT, "visit_needs": ["senior_assistance"], "otp": v["otp"],
-        "status": "scheduled", "checked_in_at": None, "decision": "pending", "decided_at": None,
+        "status": "scheduled", "checked_in_at": None, "otp_skipped": False, "decision": "pending", "decided_at": None,
     }
     r = book_visit(client, riya, visit_at="2099-01-05T17:00:00.000Z", visit_needs=None)
     assert (r.json()["visit_at"], r.json()["visit_needs"]) == ("2099-01-05T17:00:00Z", [])

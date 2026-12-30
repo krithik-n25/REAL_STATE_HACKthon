@@ -570,7 +570,7 @@ def test_current_step_follows_the_buyer(client, riya, admin, engineer):
     visit = book_visit(client, riya).json()
     assert step("OTP") == 3
     check_in(client, admin, visit["id"], visit["otp"])
-    assert step("liked the visit") == 4
+    assert step("want to book") == 4
     decide(client, riya, visit["id"], "not_interested")
     assert step("another flat") == 1
     decide(client, riya, visit["id"])
@@ -651,3 +651,40 @@ def test_possession_errors_and_roles(client, riya, engineer, admin, booked):
     assert_error(possession(client, admin, booked["id"]), 409, NOT_READY)
     cancel(client, riya, booked["id"])
     assert_error(possession(client, admin, booked["id"]), 409, "This booking is cancelled")
+
+
+# ---------- Skip OTP (prototype: nobody at the site can check the OTP yet) ----------
+def skip_otp(client, who, visit_id):
+    return client.post(f"/api/site-visits/{visit_id}/skip-otp", headers=who)
+
+
+def test_skip_otp_then_book_with_token(client, riya, admin):
+    visit = book_visit(client, riya).json()
+    assert (visit["otp_skipped"], len(visit["otp"])) == (False, 4)
+    r = skip_otp(client, riya, visit["id"])
+    v = r.json()
+    # never shown as verified: there is no check-in time
+    assert (r.status_code, v["status"], v["checked_in_at"], v["otp_skipped"]) == (200, "checked_in", None, True)
+    assert mine(client, riya)["current_step"] == 4
+    assert eligibility(client, riya)["can_book"] is False  # skipping the OTP is not a yes
+    assert_error(skip_otp(client, riya, visit["id"]), 409, "This visit is already checked in")
+    assert_error(check_in(client, admin, visit["id"], visit["otp"]), 409, "This visit is already checked in")
+
+    decide(client, riya, visit["id"], "not_interested")  # "Skip it for now"
+    assert hold(client, riya).status_code == 403
+    decide(client, riya, visit["id"])  # "Book with token"
+    assert hold(client, riya).status_code == 200
+    assert book(client, riya).status_code == 201
+
+
+def test_a_real_check_in_is_not_a_skip(client, riya, admin):
+    visit = book_visit(client, riya).json()
+    assert check_in(client, admin, visit["id"], visit["otp"]).json()["otp_skipped"] is False
+
+
+def test_skip_otp_errors_and_roles(client, riya, arjun, engineer, admin):
+    visit_id = book_visit(client, riya).json()["id"]
+    for who in (engineer, admin):
+        assert_error(skip_otp(client, who, visit_id), 403, NOT_ALLOWED)
+    assert_error(skip_otp(client, arjun, visit_id), 403, "This is not your visit")
+    assert_error(skip_otp(client, riya, 999), 404, "Visit not found")

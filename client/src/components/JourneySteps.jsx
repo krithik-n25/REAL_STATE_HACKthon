@@ -2,7 +2,7 @@ import { ArrowRight } from 'lucide-react';
 import '../styles/phase5b.css';
 
 const STEPS = [
-  'Explore', 'Book a FREE site visit', 'Visit verified by OTP', 'Satisfied? Say yes',
+  'Explore', 'Book a FREE site visit', 'Visit with OTP', 'Satisfied? Say yes',
   'Book with ₹51,000 refundable token', 'Allotment letter', 'Agreement for Sale',
   'Choose payment plan', 'Stage payments', 'Possession letter',
 ];

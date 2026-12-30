@@ -52,6 +52,8 @@ def visit_to_json(row) -> dict:
         "otp": row["otp"],
         "status": row["status"],
         "checked_in_at": row["checked_in_at"],
+        # A skipped OTP has no check-in time, so it is never shown as a verified visit.
+        "otp_skipped": row["status"] == "checked_in" and row["checked_in_at"] is None,
         "decision": row["decision"],
         "decided_at": row["decided_at"],
     }
@@ -129,6 +131,26 @@ def check_in(
             "UPDATE site_visits SET status = 'checked_in', checked_in_at = ? WHERE id = ?",
             (now_iso(), visit_id),
         )
+        visit = get_visit(conn, visit_id)
+    return visit_to_json(visit)
+
+
+@router.post("/{visit_id}/skip-otp")
+def skip_otp(
+    visit_id: int,
+    user: dict = Depends(require_role("buyer")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    """Prototype only: go on without the OTP check. Remove this route when the site team checks OTPs."""
+    with transaction(conn):
+        visit = get_visit(conn, visit_id)
+        if visit is None:
+            api_error(404, "Visit not found")
+        if visit["buyer_id"] != user["id"]:
+            api_error(403, "This is not your visit")
+        if visit["status"] == "checked_in":
+            api_error(409, "This visit is already checked in")
+        conn.execute("UPDATE site_visits SET status = 'checked_in' WHERE id = ?", (visit_id,))
         visit = get_visit(conn, visit_id)
     return visit_to_json(visit)
 

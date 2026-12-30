@@ -412,6 +412,7 @@ function visitJson(v) {
     otp: v.otp,
     status: v.status,
     checked_in_at: v.checked_in_at,
+    otp_skipped: v.status === 'checked_in' && !v.checked_in_at,
     decision: v.decision,
     decided_at: v.decided_at,
   };
@@ -767,8 +768,8 @@ function journey(buyerId, b, ds) {
   if (!b || b.status === 'cancelled') {
     const visits = siteVisits.filter((v) => v.buyer_id === buyerId);
     if (visits.some((v) => v.decision === 'interested')) return at(5, 'Book your flat with the refundable token');
-    if (visits.some((v) => v.status === 'checked_in' && v.decision === 'pending')) return at(4, 'Tell us if you liked the visit');
-    if (visits.some((v) => v.status === 'scheduled')) return at(3, 'Come for your visit and share the OTP with our team');
+    if (visits.some((v) => v.status === 'checked_in' && v.decision === 'pending')) return at(4, 'Tell us if you want to book a flat');
+    if (visits.some((v) => v.status === 'scheduled')) return at(3, 'Share the OTP with our team at your visit, or skip it for now');
     return at(1, visits.length ? 'Explore another flat and book a free site visit' : 'Explore our buildings and book a free site visit');
   }
   if (b.stage === 'token_paid') return at(6, 'Wait for your allotment letter. Nothing to pay now');
@@ -1045,6 +1046,16 @@ export function checkInVisit(visitId, otp) {
 }
 
 // ======================= Phase 5-B =======================
+export function skipVisitOtp(token, visitId) {
+  const user = requireRole(token, ['buyer']);
+  const v = siteVisits.find((x) => x.id === Number(visitId));
+  if (!v) fail('Visit not found');
+  if (v.buyer_id !== user.id) fail('This is not your visit');
+  if (v.status === 'checked_in') fail('This visit is already checked in');
+  v.status = 'checked_in';
+  return visitJson(v);
+}
+
 export function decideVisit(token, visitId, decision) {
   const user = requireRole(token, ['buyer']);
   const v = siteVisits.find((x) => x.id === Number(visitId));

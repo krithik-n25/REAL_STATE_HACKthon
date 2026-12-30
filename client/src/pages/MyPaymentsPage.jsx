@@ -70,11 +70,17 @@ export default function MyPaymentsPage() {
     await load(true);
   }
 
+  const reloadVisits = () => Promise.all([loadVisits(), load(true)]);
+  async function skippedOtp() {
+    await reloadVisits();
+    window.scrollTo({ top: 0, behavior: 'smooth' });   // the token question is at the top
+  }
+
   async function decide(visit, decision) {
     try {
       await decideVisit(visit.id, decision);
       toast.success(decision === 'interested' ? 'Booking is open – choose your flat' : 'No problem. You can change your answer any time');
-      await Promise.all([loadVisits(), load(true)]);
+      await reloadVisits();
     } catch (e) {
       toast.error(e.message);
     }
@@ -114,7 +120,7 @@ export default function MyPaymentsPage() {
 
   const decisionCards = visits
     .filter((v) => v.status === 'checked_in' && v.decision === 'pending')
-    .map((v) => <VisitDecisionCard key={v.id} visit={v} onDecide={decide} />);
+    .map((v) => <VisitDecisionCard key={v.id} visit={v} onDecide={decide} onSkip={reloadVisits} />);
 
   // Phase 4: "My site visits" – shown with or without a booking.
   const visitsSection = (
@@ -124,7 +130,7 @@ export default function MyPaymentsPage() {
       {!visitsError && visits.length === 0 && (
         <p className="muted">No visits booked yet. Open any flat on the tower and tap "Book a FREE site visit".</p>
       )}
-      {visits.length > 0 && <VisitList visits={visits} onDecide={decide} />}
+      {visits.length > 0 && <VisitList visits={visits} onDecide={decide} onSkipped={skippedOtp} />}
     </motion.div>
   );
 

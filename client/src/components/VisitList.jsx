@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, CalendarDays, Clock, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, Clock, ShieldCheck } from 'lucide-react';
 import { visitDay, visitSlot } from './SiteVisitForm.jsx';
+import VisitOtp from './VisitOtp.jsx';
 import '../styles/phase3.css';
 import '../styles/phase4.css';
 import '../styles/phase5b.css';
@@ -13,8 +14,9 @@ const NEED_LABEL = {
   senior_assistance: 'Senior assistance',
 };
 
-function StatusChip({ status }) {
-  return status === 'checked_in'
+function StatusChip({ visit }) {
+  if (visit.otp_skipped) return <span className="chip chip--visit-due"><span className="dot dot--visit-due" /> OTP skipped</span>;
+  return visit.status === 'checked_in'
     ? <span className="chip chip--visit-ok"><span className="dot dot--visit-ok" /> Verified ✅</span>
     : <span className="chip chip--visit-due"><span className="dot dot--visit-due" /> Scheduled</span>;
 }
@@ -32,7 +34,7 @@ function Needs({ list }) {
 
 // Buyer: cards with the OTP to show at the site; afterwards the answer, which can be changed (onDecide).
 // Admin (onCheckIn given): table + OTP input per scheduled visit. The admin types the OTP the buyer shows.
-export default function VisitList({ visits, onCheckIn, onDecide }) {
+export default function VisitList({ visits, onCheckIn, onDecide, onSkipped }) {
   if (onCheckIn) return <AdminVisitTable visits={visits} onCheckIn={onCheckIn} />;
 
   return (
@@ -44,7 +46,7 @@ export default function VisitList({ visits, onCheckIn, onDecide }) {
               <p className="eyebrow">{v.project_name || 'Flat'}</p>
               <h3 className="visit-unit">{v.unit_no || '–'}</h3>
             </div>
-            <StatusChip status={v.status} />
+            <StatusChip visit={v} />
           </div>
           <div className="demand-meta">
             <span><CalendarDays size={14} /> {visitDay(v.visit_at)}</span>
@@ -52,10 +54,7 @@ export default function VisitList({ visits, onCheckIn, onDecide }) {
           </div>
           <Needs list={v.visit_needs} />
           {v.status === 'scheduled' && v.otp && (
-            <div className="visit-otp">
-              <span><KeyRound size={14} /> OTP to show at the site</span>
-              <strong>{v.otp}</strong>
-            </div>
+            <VisitOtp visit={v} onSkipped={onSkipped} />
           )}
           {v.decision === 'interested' && (
             <div className="visit-answer">
@@ -110,7 +109,7 @@ function AdminVisitTable({ visits, onCheckIn }) {
               <td className="unit-cell">{v.unit_no || '–'}</td>
               <td className="num">{visitDay(v.visit_at)} · {visitSlot(v.visit_at)}</td>
               <td><Needs list={v.visit_needs} /></td>
-              <td><StatusChip status={v.status} /></td>
+              <td><StatusChip visit={v} /></td>
               <td>{v.status === 'checked_in' ? DECISION_LABEL[v.decision] : <span className="muted">–</span>}</td>
               <td>
                 {v.status === 'scheduled' ? (

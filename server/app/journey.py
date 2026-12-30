@@ -9,9 +9,9 @@ def before_booking(conn: sqlite3.Connection, buyer_id: int) -> tuple[int, str]:
     if any(v["decision"] == "interested" for v in visits):
         return 5, "Book your flat with the refundable token"
     if any(v["status"] == "checked_in" and v["decision"] == "pending" for v in visits):
-        return 4, "Tell us if you liked the visit"
+        return 4, "Tell us if you want to book a flat"
     if any(v["status"] == "scheduled" for v in visits):
-        return 3, "Come for your visit and share the OTP with our team"
+        return 3, "Share the OTP with our team at your visit, or skip it for now"
     if visits:
         return 1, "Explore another flat and book a free site visit"
     return 1, "Explore our buildings and book a free site visit"

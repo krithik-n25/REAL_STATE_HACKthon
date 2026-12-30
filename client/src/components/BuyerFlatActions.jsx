@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
-import { ArrowUpRight, CalendarDays, Clock, Home, KeyRound } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, Clock } from 'lucide-react';
 import { getBookingEligibility, getSiteVisits } from '../api/api.js';
 import { isMyHold } from '../utils/myHolds.js';
 import SiteVisitForm, { visitDay, visitSlot } from './SiteVisitForm.jsx';
+import TokenQuestion from './TokenQuestion.jsx';
+import VisitOtp from './VisitOtp.jsx';
 import '../styles/phase5b.css';
 
 // What a buyer can do with this flat (CONTRACT 10.2): visit first, then decide, then book.
@@ -29,7 +31,8 @@ export default function BuyerFlatActions({ unit, userId }) {
     return () => { cancelled = true; };
   }, [unitId, projectId, attempt]);
 
-  const closeVisit = useCallback(() => { setShowVisit(false); setAttempt((n) => n + 1); }, []);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  const closeVisit = useCallback(() => { setShowVisit(false); reload(); }, [reload]);
 
   if (unit.status === 'booked') {
     return <button type="button" className="btn btn-block" disabled>Not available</button>;
@@ -55,7 +58,7 @@ export default function BuyerFlatActions({ unit, userId }) {
 
   const { eligibility, visits } = state;
   const scheduled = visits.find((v) => v.status === 'scheduled');
-  const visited = visits.some((v) => v.status === 'checked_in');
+  const visited = visits.find((v) => v.status === 'checked_in');
 
   let action;
   if (eligibility.can_book) {
@@ -68,10 +71,7 @@ export default function BuyerFlatActions({ unit, userId }) {
     );
   } else if (visited) {
     action = (
-      <>
-        <p className="visit-gate">{eligibility.reason}</p>
-        <Link to="/my-payments" className="btn btn-primary btn-block"><Home size={17} /> Answer in My Home</Link>
-      </>
+      <div className="visit-gate-card"><TokenQuestion visit={visited} unitId={unitId} onSkip={reload} /></div>
     );
   } else if (scheduled) {
     action = (
@@ -81,10 +81,7 @@ export default function BuyerFlatActions({ unit, userId }) {
           <span><CalendarDays size={15} /> {visitDay(scheduled.visit_at)}</span>
           <span><Clock size={15} /> {visitSlot(scheduled.visit_at)}</span>
         </p>
-        <div className="visit-otp">
-          <span><KeyRound size={14} /> OTP to show at the site</span>
-          <strong>{scheduled.otp}</strong>
-        </div>
+        <VisitOtp visit={scheduled} onSkipped={reload} />
       </div>
     );
   } else {

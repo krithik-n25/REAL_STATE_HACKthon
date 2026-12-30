@@ -8,6 +8,8 @@
 .visit-gate-facts { display: flex; justify-content: center; gap: 1.2rem; font-size: 0.9rem; }
 .visit-gate-facts span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .visit-gate-facts svg { color: var(--accent-deep); }
+.otp-step { display: flex; flex-direction: column; gap: 0.7rem; width: 100%; max-width: 30rem; }
+.token-question { font-family: var(--font-heading); font-size: 1.15rem; font-weight: 600; line-height: 1.35; }
 
 .card.visit-ask { display: flex; flex-direction: column; align-items: flex-start; gap: 0.9rem; padding: 2.2rem; margin-bottom: 1.2rem; background: var(--gradient-warm); }
 .visit-answer { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; margin-top: auto; }
