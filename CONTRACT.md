@@ -441,3 +441,59 @@ Live 3D: TowerPage calls getUnits() every 4 seconds (polling) so colours update 
 | client/src/api/api.js, client/src/api/mockData.js | Frontend person |
 | client/src/styles/theme.css | Frontend person |
 | server/app/schema.sql, server/app/main.py, server/app/pricing.py | Backend person |
+---
+## 8. Contract additions – Phase 2 (agreed 30 Dec, 10:40)
+
+### 8.1 Role access (strict)
+| Role | Pages | Lands on after login |
+|---|---|---|
+| guest | / (Explore), /login | – |
+| buyer | /, /book/:unitId, /my-payments | / |
+| site_engineer | /, /engineer | /engineer |
+| admin | /, /admin, /admin/add-building | /admin |
+- Navbar shows ONLY the links of the logged-in role. To change role → Logout first.
+- Wrong page → redirect to own landing page + toast "You don't have access to this page".
+- Backend checks the role on every protected API (frontend hiding is not enough).
+- Login page = email + password only (no demo buttons). Demo accounts live in README.
+- New error: expired token → 401 {"error": "Your session has expired. Please log in again"}
+
+### 8.2 Projects – any builder can add a building
+Limits (no schema change): towers 1–4 · floors_per_tower 1–20 · units_per_floor 1–4.
+
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| GET | /api/projects | P | – | 200 {"projects": [Project, ...]} sorted by id | – |
+| POST | /api/projects | A | ProjectCreate | 201 {"project": Project, "units_created": 90} | 400 "name is required" · 400 "location is required" · 400 "towers must have 1 to 4 names" · 400 "floors_per_tower must be 1 to 20" · 400 "units_per_floor must be 1 to 4" · 400 "unit_types must have one entry for each position from 1 to units_per_floor" · 400 "carpet_area cannot be more than super_area" · 400 "bhk must be 1, 2 or 3" · 400 "facing must be north, south, east or west" · 409 "A project with this name already exists" |
+
+ProjectCreate:
+```json
+{
+  "name": "Shanti Heights", "location": "Bopal, Ahmedabad",
+  "possession_date": "2028-12-31T00:00:00Z",
+  "towers": ["A", "B", "C"], "floors_per_tower": 10, "units_per_floor": 3,
+  "built_floors": 0, "floor_rise_per_floor": 20000, "maintenance_deposit": 60000,
+  "unit_types": [
+    {"position": 1, "bhk": 2, "carpet_area": 800, "super_area": 1120, "base_price": 4800000, "parking_charge": 250000, "facing": "north", "near_lift": true},
+    {"position": 2, "bhk": 3, "carpet_area": 1150, "super_area": 1600, "base_price": 6900000, "parking_charge": 350000, "facing": "east", "near_lift": false},
+    {"position": 3, "bhk": 1, "carpet_area": 520, "super_area": 730, "base_price": 2900000, "parking_charge": 150000, "facing": "west", "near_lift": true}
+  ]
+}
+```
+Unit generation (same rules as the seed): every tower × floor (0..floors-1) × position →
+unit_no "A-G01" / "A-301", floor_rise_charge = floor × floor_rise_per_floor,
+has_ramp = floor 0, senior_friendly = floor ≤ 2 AND near_lift, status "available".
+All inserts in ONE transaction.
+
+### 8.3 Changed (backward compatible)
+- GET /api/units?project_id=2 – optional; default project_id = 1.
+- POST /api/units/search – SearchFilters gets optional "project_id" (default 1).
+
+### 8.4 api.js additions
+| Function | Input | Output | Endpoint |
+|---|---|---|---|
+| getProjects() | – | Project[] (data.projects) | GET /api/projects |
+| createProject(data) | ProjectCreate | {project, units_created} | POST /api/projects |
+| getUnits(projectId = 1) | number | Unit[] | GET /api/units?project_id= |
+
+### 8.5 Rounding (both sides)
+round = round-half-UP everywhere (int(x + 0.5)). Example: 803941.5 → 803942.    
