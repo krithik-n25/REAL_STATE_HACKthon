@@ -1,9 +1,174 @@
-import PlaceholderPage from '../components/PlaceholderPage.jsx';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import toast from 'react-hot-toast';
+import { ArrowUpRight, Building2, CalendarDays, Wallet, KeyRound, ShieldCheck, Home } from 'lucide-react';
+import { getMilestones, getMyBooking, getProject, payDemand } from '../api/api.js';
+import { formatDate, formatRupees } from '../utils/format.js';
+import DemandCard from '../components/DemandCard.jsx';
+import MilestoneTimeline from '../components/MilestoneTimeline.jsx';
+import '../styles/phase3.css';
+
+const rise = (delay = 0) => ({
+  initial: { opacity: 0, y: 24 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.7, delay, ease: [0.22, 1, 0.36, 1] },
+});
 
 export default function MyPaymentsPage() {
+  const [mine, setMine] = useState(null);           // MyBooking
+  const [projectName, setProjectName] = useState('');
+  const [milestones, setMilestones] = useState([]);
+  const [msError, setMsError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [payingId, setPayingId] = useState(null);
+
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    setError('');
+    try {
+      const data = await getMyBooking();
+      setMine(data);
+      if (data.unit) {
+        const pid = data.unit.project_id;
+        getProject(pid).then((p) => setProjectName(p.name)).catch(() => setProjectName(''));
+        getMilestones(pid)
+          .then((list) => { setMilestones(list); setMsError(''); })
+          .catch((e) => setMsError(e.message));
+      }
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load, attempt]);
+
+  async function pay(demand) {
+    setPayingId(demand.id);
+    try {
+      await payDemand(demand.id);
+      toast.success('Payment recorded');
+      await load(true);
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setPayingId(null);
+    }
+  }
+
+  const header = (
+    <div className="section-head">
+      <motion.h1 className="section-title" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7 }}>
+        My <em>Payments</em>
+      </motion.h1>
+      <p className="section-lead">
+        Every instalment is linked to a construction milestone. You see the site engineer's photo before you pay a rupee.
+      </p>
+    </div>
+  );
+
+  if (loading) {
+    return (
+      <section className="section p3-page">
+        {header}
+        <div className="center-state"><div className="spinner" /><p className="muted">Loading your payments…</p></div>
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section className="section p3-page">
+        {header}
+        <div className="error-box">
+          <p>{error}</p>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!mine || !mine.booking) {
+    return (
+      <section className="section p3-page">
+        {header}
+        <motion.div className="card p3-empty" {...rise()}>
+          <span className="p3-empty-icon"><Home size={28} /></span>
+          <h2 className="section-title">You haven't booked <em>a flat yet</em></h2>
+          <p className="section-lead">Pick a flat on the live tower – your payments and the builder's photo proof will show up here.</p>
+          <Link to="/#explore" className="btn btn-primary">Explore flats <ArrowUpRight size={16} /></Link>
+        </motion.div>
+      </section>
+    );
+  }
+
+  const { booking, unit, demands, summary } = mine;
+  const paidPct = summary && summary.total_price > 0 ? Math.min(100, (summary.paid_amount / summary.total_price) * 100) : 0;
+
   return (
-    <PlaceholderPage word="My" italic="Payments" phase={3}>
-      Every instalment is linked to a construction milestone. You pay only after the builder shows photo proof.
-    </PlaceholderPage>
+    <section className="section p3-page">
+      {header}
+
+      <div className="p3-stack">
+        <motion.div className="card pay-head" {...rise()}>
+          <div>
+            <p className="eyebrow">Your home</p>
+            <h2 className="pay-unit">{booking.unit_no}</h2>
+            <div className="pay-head-meta">
+              {projectName && <span><Building2 size={15} /> {projectName}</span>}
+              <span><CalendarDays size={15} /> Booked {formatDate(booking.booked_at)}</span>
+              <span><KeyRound size={15} /> Token paid {formatRupees(booking.token_amount)}</span>
+              {unit && <span className="muted small">{unit.bhk} BHK · {unit.carpet_area} sq ft carpet</span>}
+            </div>
+          </div>
+
+          {summary && (
+            <div className="pay-stats">
+              <div className="pay-stat"><span>Total price</span><strong>{formatRupees(summary.total_price)}</strong></div>
+              <div className="pay-stat is-paid"><span>Paid</span><strong>{formatRupees(summary.paid_amount)}</strong></div>
+              <div className="pay-stat is-pending"><span>Pending</span><strong>{formatRupees(summary.pending_amount)}</strong></div>
+              <div className="pay-progress">
+                <div className="pay-progress-row">
+                  <span>Paid so far</span>
+                  <strong>{Math.round(paidPct)}%</strong>
+                </div>
+                <div className="progress" role="progressbar" aria-valuenow={Math.round(paidPct)} aria-valuemin={0} aria-valuemax={100}>
+                  <div className="progress-fill" style={{ width: `${paidPct}%` }} />
+                </div>
+              </div>
+            </div>
+          )}
+        </motion.div>
+
+        <motion.div {...rise(0.08)}>
+          <div className="section-head" style={{ marginBottom: '1.2rem', marginTop: '1.5rem' }}>
+            <h2 className="section-title" style={{ fontSize: 'clamp(1.8rem, 3vw, 2.4rem)' }}>Payment <em>demands</em></h2>
+            <p className="p3-hint"><ShieldCheck size={15} /> A demand can only be raised after photo proof is uploaded.</p>
+          </div>
+          {demands.length === 0 ? (
+            <div className="card">
+              <p className="muted"><Wallet size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} />No payment demands yet. You'll see each one here with its photo proof.</p>
+            </div>
+          ) : (
+            <div className="demand-list">
+              {demands.map((d) => (
+                <DemandCard key={d.id} demand={d} onPay={pay} paying={payingId === d.id} />
+              ))}
+            </div>
+          )}
+        </motion.div>
+
+        <motion.div className="card" style={{ padding: '1.8rem', marginTop: '1rem' }} {...rise(0.16)}>
+          <h2 className="section-title-sm" style={{ fontSize: '1.3rem', marginBottom: '1.2rem' }}>Construction <em>progress</em></h2>
+          {msError && <p className="field-error">{msError}</p>}
+          {!msError && milestones.length === 0 && <p className="muted">No milestones yet.</p>}
+          {milestones.length > 0 && <MilestoneTimeline milestones={milestones} />}
+        </motion.div>
+      </div>
+    </section>
   );
 }

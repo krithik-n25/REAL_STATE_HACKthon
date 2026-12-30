@@ -58,7 +58,8 @@ export const releaseHold = (unitId) => USE_MOCK ? mockCall(() => mock.releaseHol
 export const createBooking = (data) => USE_MOCK ? mockCall(() => mock.createBooking(getToken(), data)) : request('POST', '/api/bookings', data);
 export const getMyBooking = () => USE_MOCK ? mockCall(() => mock.getMyBooking(getToken())) : request('GET', '/api/bookings/mine');
 export const getAllBookings = async () => USE_MOCK ? mockCall(() => mock.getAllBookings()) : (await request('GET', '/api/bookings')).bookings;
-export const getMilestones = async () => USE_MOCK ? mockCall(() => mock.getMilestones()) : (await request('GET', '/api/milestones')).milestones;
+export const getMilestones = async (projectId = 1) => USE_MOCK ? mockCall(() => mock.getMilestones(projectId)) : (await request('GET', `/api/milestones?project_id=${projectId}`)).milestones;
+export const getPaymentDemands = async (bookingId) => USE_MOCK ? mockCall(() => mock.getPaymentDemands(getToken(), bookingId)) : (await request('GET', `/api/payment-demands?booking_id=${bookingId}`)).payment_demands;
 export function uploadMilestoneProof(milestoneId, file) {
   if (USE_MOCK) return mockCall(() => mock.uploadMilestoneProof(milestoneId, file));
   const form = new FormData();

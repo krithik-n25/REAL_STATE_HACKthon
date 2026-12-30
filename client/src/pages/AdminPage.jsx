@@ -1,29 +1,64 @@
+import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { ArrowUpRight, Building2, Plus } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import toast from 'react-hot-toast';
+import { ArrowUpRight, Building2, Plus, X, Send, ShieldCheck, Info, Phone, CalendarDays, Users } from 'lucide-react';
+import { createPaymentDemand, getAllBookings, getMilestones, getPaymentDemands } from '../api/api.js';
+import { formatDate, formatRupees } from '../utils/format.js';
+import DemandCard from '../components/DemandCard.jsx';
+import '../styles/phase3.css';
 
-// Same look as the shared placeholder card, plus the Phase 2 "Add a building" action.
+const NEED_LABEL = {
+  wheelchair: 'Wheelchair',
+  pickup: 'Pickup',
+  gujarati_speaker: 'Gujarati speaker',
+  senior_assistance: 'Senior assistance',
+};
+
+const rise = (delay = 0) => ({
+  initial: { opacity: 0, y: 24 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.7, delay, ease: [0.22, 1, 0.36, 1] },
+});
+
+// <input type="date"> value for today + 15 days (local calendar day).
+function defaultDueDate() {
+  const d = new Date();
+  d.setDate(d.getDate() + 15);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export default function AdminPage() {
-  return (
-    <section className="page">
-      <motion.div
-        className="card placeholder-card"
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-      >
-        <span className="chip chip--soft">Coming in Phase 3</span>
-        <h1 className="section-title">Admin <em>Desk</em></h1>
-        <p className="section-lead">All bookings, milestones and payment demands in one calm place.</p>
-        <Link to="/#explore" className="link-underline">Back to the live tower <ArrowUpRight size={15} /></Link>
-      </motion.div>
+  const [bookings, setBookings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const close = useCallback(() => setSelected(null), []);
 
-      <motion.div
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.7, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-      >
-        <Link to="/admin/add-building" className="card admin-action">
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    getAllBookings()
+      .then((list) => { if (!cancelled) setBookings(list); })
+      .catch((e) => { if (!cancelled) setError(e.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [attempt]);
+
+  return (
+    <section className="section p3-page">
+      <div className="section-head">
+        <motion.h1 className="section-title" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7 }}>
+          Admin <em>Desk</em>
+        </motion.h1>
+        <p className="section-lead">All bookings, milestones and payment demands in one calm place.</p>
+      </div>
+
+      <motion.div {...rise()}>
+        <Link to="/admin/add-building" className="card admin-action admin-top">
           <span className="admin-action-icon"><Building2 size={26} /></span>
           <span className="admin-action-text">
             <span className="admin-action-title">Add a <em>building</em></span>
@@ -32,6 +67,199 @@ export default function AdminPage() {
           <span className="btn btn-primary admin-action-btn"><Plus size={18} /> Add a building <ArrowUpRight size={16} /></span>
         </Link>
       </motion.div>
+
+      <motion.div className="card table-card" {...rise(0.1)}>
+        <div className="table-card-head">
+          <h2 className="section-title-sm" style={{ fontSize: '1.3rem', margin: 0 }}>All <em>bookings</em></h2>
+          <p className="p3-hint"><Info size={15} /> Click a booking to see its milestones and raise payment demands.</p>
+        </div>
+
+        {loading && <div className="center-state"><div className="spinner" /><p className="muted">Loading bookings…</p></div>}
+        {!loading && error && (
+          <div className="error-box" style={{ margin: '0 1rem' }}>
+            <p>{error}</p>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+          </div>
+        )}
+        {!loading && !error && bookings.length === 0 && <p className="muted" style={{ padding: '1rem' }}>No bookings yet.</p>}
+        {!loading && !error && bookings.length > 0 && (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Flat</th>
+                  <th>Buyer</th>
+                  <th>Phone</th>
+                  <th>Token</th>
+                  <th>Booked</th>
+                  <th>Visit needs</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bookings.map((b) => (
+                  <tr
+                    key={b.id}
+                    className={selected && selected.id === b.id ? 'is-active' : ''}
+                    onClick={() => setSelected(b)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(b); } }}
+                    tabIndex={0}
+                    aria-label={`Open booking ${b.unit_no} by ${b.buyer_name}`}
+                  >
+                    <td className="unit-cell">{b.unit_no}</td>
+                    <td>{b.buyer_name}</td>
+                    <td className="num">{b.phone}</td>
+                    <td className="num">{formatRupees(b.token_amount)}</td>
+                    <td className="num">{formatDate(b.booked_at)}</td>
+                    <td>
+                      {b.visit_needs.length === 0 ? <span className="muted">–</span> : (
+                        <span className="need-chips">
+                          {b.visit_needs.map((n) => <span key={n} className="chip chip--soft">{NEED_LABEL[n] || n}</span>)}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </motion.div>
+
+      {createPortal(
+        <AnimatePresence>
+          {selected && <BookingDrawer key={selected.id} booking={selected} onClose={close} />}
+        </AnimatePresence>,
+        document.body,
+      )}
     </section>
+  );
+}
+
+// Side drawer: one booking → its project's milestones + the demands already raised.
+function BookingDrawer({ booking, onClose }) {
+  const [milestones, setMilestones] = useState([]);
+  const [demands, setDemands] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [dates, setDates] = useState({});
+  const [raisingId, setRaisingId] = useState(null);
+
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    setError('');
+    try {
+      const [ms, ds] = await Promise.all([getMilestones(booking.project_id), getPaymentDemands(booking.id)]);
+      setMilestones(ms);
+      setDemands(ds);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [booking.id, booking.project_id]);
+
+  useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  // The button stays enabled even without proof: the BACKEND must refuse it, and we show its words.
+  async function raise(m) {
+    const day = dates[m.id] ?? defaultDueDate();
+    setRaisingId(m.id);
+    try {
+      const d = await createPaymentDemand({
+        booking_id: booking.id,
+        milestone_id: m.id,
+        due_date: day ? `${day}T00:00:00Z` : '',
+      });
+      toast.success(`Demand of ${formatRupees(d.amount)} sent to the buyer`);
+      await load(true);
+    } catch (e) {
+      toast.error(e.message, { duration: 5000 });
+    } finally {
+      setRaisingId(null);
+    }
+  }
+
+  return (
+    <>
+      <motion.div className="drawer-overlay" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+      <motion.aside
+        className="drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Booking ${booking.unit_no}`}
+        initial={{ x: 80, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: 80, opacity: 0 }}
+        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <div className="drawer-head">
+          <div>
+            <p className="eyebrow">Booking #{booking.id}</p>
+            <h2 className="drawer-title">{booking.unit_no}</h2>
+            <div className="demand-meta">
+              <span><Users size={14} /> {booking.buyer_name}{booking.co_owner_name ? ` + ${booking.co_owner_name}` : ''}</span>
+              <span><Phone size={14} /> {booking.phone}</span>
+              <span><CalendarDays size={14} /> {formatDate(booking.booked_at)}</span>
+            </div>
+          </div>
+          <button type="button" className="icon-btn glass-circle" onClick={onClose} aria-label="Close booking"><X size={18} /></button>
+        </div>
+
+        <div className="drawer-body">
+          <p className="p3-hint"><ShieldCheck size={15} /> Demands are allowed only after the site engineer uploads photo proof.</p>
+
+          {loading && <div className="center-state"><div className="spinner" /></div>}
+          {!loading && error && (
+            <div className="error-box">
+              <p>{error}</p>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => load()}>Try again</button>
+            </div>
+          )}
+
+          {!loading && !error && milestones.map((m) => {
+            const demand = demands.find((d) => d.milestone_id === m.id);
+            const hasProof = m.status === 'done' && !!m.proof_url;
+            return (
+              <div key={m.id} className="adm-ms">
+                <div className="adm-ms-head">
+                  <div>
+                    <p className="adm-ms-name">{m.seq}. {m.name}</p>
+                    <p className="muted small">{m.percent_due}% of the flat price</p>
+                  </div>
+                  <span className={`proof-flag ${hasProof ? 'is-ready' : 'is-missing'}`}>
+                    {hasProof ? '📸 Proof ready' : 'No proof yet'}
+                  </span>
+                </div>
+
+                {demand ? (
+                  <DemandCard demand={demand} compact />
+                ) : (
+                  <div className="raise-row">
+                    <label className="field">
+                      <span className="field-label">Due date</span>
+                      <input
+                        type="date"
+                        className="input--box"
+                        value={dates[m.id] ?? defaultDueDate()}
+                        onChange={(e) => setDates((s) => ({ ...s, [m.id]: e.target.value }))}
+                      />
+                    </label>
+                    <button type="button" className="btn btn-primary" onClick={() => raise(m)} disabled={raisingId === m.id}>
+                      {raisingId === m.id ? <span className="spinner spinner--sm" /> : <Send size={16} />} Raise payment demand
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </motion.aside>
+    </>
   );
 }
