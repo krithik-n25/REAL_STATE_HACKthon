@@ -60,11 +60,13 @@ def create_demand(
     due_date = clean_due_date(body.due_date)
     with transaction(conn):
         unit = conn.execute(
-            "SELECT u.* FROM bookings b JOIN units u ON u.id = b.unit_id WHERE b.id = ?",
+            "SELECT u.*, b.status AS booking_status FROM bookings b JOIN units u ON u.id = b.unit_id WHERE b.id = ?",
             (body.booking_id,),
         ).fetchone()
         if unit is None:
             api_error(404, "Booking not found")
+        if unit["booking_status"] == "cancelled":
+            api_error(409, "This booking is cancelled")
         milestone = conn.execute(
             "SELECT * FROM milestones WHERE id = ?", (body.milestone_id,)
         ).fetchone()

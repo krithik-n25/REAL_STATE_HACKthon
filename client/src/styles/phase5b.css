@@ -11,3 +11,21 @@
 
 .card.visit-ask { display: flex; flex-direction: column; align-items: flex-start; gap: 0.9rem; padding: 2.2rem; margin-bottom: 1.2rem; background: var(--gradient-warm); }
 .visit-answer { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; margin-top: auto; }
+
+/* ---------- token booking ---------- */
+.token-box { display: flex; flex-direction: column; gap: 0.9rem; padding: 1.3rem; border-radius: var(--radius-sm); background: var(--gradient-warm); }
+.token-box-amount { font-family: var(--font-heading); font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
+.token-rule { display: flex; align-items: center; gap: 0.5rem; font-weight: 500; }
+.token-rule svg { flex: none; color: var(--success); }
+.receipt-rows { width: 100%; max-width: 34rem; display: grid; gap: 0.6rem; text-align: left; }
+.receipt-rows > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 1rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--color-border); }
+.receipt-rows dt { color: var(--color-muted); }
+.receipt-rows dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+.cancel-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.7rem 1.2rem; margin-top: 1rem; }
+.payment-list { list-style: none; margin: 0 0 0.8rem; padding: 0; }
+.payment-list li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.8rem 0; border-bottom: 1px solid var(--color-border); }
+.payment-list li > span { display: flex; flex-direction: column; gap: 0.15rem; overflow-wrap: anywhere; }
+.chip.chip--cancelled { background: color-mix(in srgb, var(--danger) 14%, var(--bg)); color: var(--danger); }
+.card.receipts-card { padding: 1.8rem; margin-bottom: 1.2rem; }
+.receipts-card .section-title-sm { font-size: 1.3rem; margin-bottom: 0.8rem; }

@@ -87,7 +87,7 @@ CREATE TABLE units (
 -- Phase 3
 CREATE TABLE bookings (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  unit_id       INTEGER NOT NULL UNIQUE REFERENCES units(id),  -- THE no-double-booking rule
+  unit_id       INTEGER NOT NULL REFERENCES units(id),
   buyer_id      INTEGER NOT NULL REFERENCES users(id),
   buyer_name    TEXT NOT NULL,
   phone         TEXT NOT NULL,
@@ -95,8 +95,28 @@ CREATE TABLE bookings (
   token_amount  INTEGER NOT NULL CHECK (token_amount > 0),
   visit_needs   TEXT NOT NULL DEFAULT '[]',     -- JSON array string
   status        TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed','cancelled')),
-  booked_at     TEXT NOT NULL
+  booked_at     TEXT NOT NULL,
+  -- Phase 5-B: the real buying flow
+  booking_no    TEXT,                           -- "AAS/BK/2026/0012"
+  stage         TEXT NOT NULL DEFAULT 'token_paid'
+                CHECK (stage IN ('token_paid','allotted','agreement_signed','plan_selected','possession')),
+  allotment_no  TEXT,
+  allotted_at   TEXT,
+  agreement_registration_no TEXT,
+  agreement_signed_at TEXT,
+  payment_plan  TEXT CHECK (payment_plan IN ('home_loan','self')),
+  bank_name     TEXT,
+  loan_amount   INTEGER,
+  interest_rate REAL,
+  tenure_years  INTEGER,
+  sanction_reference TEXT,
+  possession_letter_no TEXT,
+  possession_at TEXT,
+  cancelled_at  TEXT
 );
+
+-- THE no-double-booking rule: one confirmed booking per flat. A cancelled one frees the flat.
+CREATE UNIQUE INDEX one_confirmed_booking_per_unit ON bookings(unit_id) WHERE status = 'confirmed';
 
 -- Phase 3
 CREATE TABLE milestones (
@@ -122,6 +142,20 @@ CREATE TABLE payment_demands (
   created_at   TEXT NOT NULL,
   paid_at      TEXT,
   UNIQUE (booking_id, milestone_id)
+);
+
+-- Phase 5-B: every payment has a bank reference and a receipt
+CREATE TABLE payments (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id   INTEGER NOT NULL REFERENCES bookings(id),
+  demand_id    INTEGER REFERENCES payment_demands(id),
+  kind         TEXT NOT NULL CHECK (kind IN ('token','agreement','govt_charges','stage','refund')),
+  payer        TEXT NOT NULL CHECK (payer IN ('buyer','bank')),
+  amount       INTEGER NOT NULL,                 -- a refund is negative
+  reference_no TEXT NOT NULL,
+  receipt_no   TEXT NOT NULL UNIQUE,             -- "AAS/RC/2026/0101"
+  paid_at      TEXT NOT NULL,
+  UNIQUE (demand_id, payer)
 );
 
 -- Phase 4 (NICE)

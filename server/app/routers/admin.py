@@ -28,9 +28,11 @@ def summary(
         "JOIN bookings b ON b.id = d.booking_id JOIN units u ON u.id = b.unit_id "
         "WHERE u.project_id = ? AND d.status = "
     )
-    tokens = number(
-        "SELECT COALESCE(SUM(b.token_amount), 0) FROM bookings b "
-        "JOIN units u ON u.id = b.unit_id WHERE u.project_id = ?"
+    # Tokens, agreement amounts and refunds (negative). Stamp duty goes to the government, not to us.
+    received = number(
+        "SELECT COALESCE(SUM(p.amount), 0) FROM payments p "
+        "JOIN bookings b ON b.id = p.booking_id JOIN units u ON u.id = b.unit_id "
+        "WHERE u.project_id = ? AND p.kind != 'govt_charges'"
     )
     return {
         "total_units": number(units),
@@ -42,7 +44,7 @@ def summary(
         ),
         "on_hold_units": number(units + " AND status = 'on_hold'"),
         "booked_units": number(units + " AND status = 'booked'"),
-        "total_collected": tokens + number(demands + "'paid'"),
+        "total_collected": received + number(demands + "'paid'"),
         "total_pending": number(demands + "'due'"),  # overdue is stored as due
         "pending_proofs": number(
             "SELECT COUNT(*) FROM milestones WHERE project_id = ? AND status = 'pending'"

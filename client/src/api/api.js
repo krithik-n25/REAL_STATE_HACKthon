@@ -62,6 +62,7 @@ export const createProject = (data) => USE_MOCK ? mockCall(() => mock.createProj
 export const holdUnit = (unitId) => USE_MOCK ? mockCall(() => mock.holdUnit(getToken(), unitId)) : request('POST', `/api/units/${unitId}/hold`);
 export const releaseHold = (unitId) => USE_MOCK ? mockCall(() => mock.releaseHold(getToken(), unitId)) : request('DELETE', `/api/units/${unitId}/hold`);
 export const createBooking = (data) => USE_MOCK ? mockCall(() => mock.createBooking(getToken(), data)) : request('POST', '/api/bookings', data);
+export const cancelBooking = (bookingId) => USE_MOCK ? mockCall(() => mock.cancelBooking(getToken(), bookingId)) : request('POST', `/api/bookings/${bookingId}/cancel`);
 export const getMyBooking = () => USE_MOCK ? mockCall(() => mock.getMyBooking(getToken())) : request('GET', '/api/bookings/mine');
 export const getBookingEligibility = (unitId) => USE_MOCK ? mockCall(() => mock.getBookingEligibility(getToken(), unitId)) : request('GET', `/api/bookings/eligibility?unit_id=${unitId}`);
 export const getAllBookings = async () => USE_MOCK ? mockCall(() => mock.getAllBookings()) : (await request('GET', '/api/bookings')).bookings;

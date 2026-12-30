@@ -243,6 +243,53 @@ function milestoneJson(m) {
 // ---------- bookings + payment demands ----------
 const bookings = [];
 const demands = [];
+const payments = [];
+
+// Phase 5-B columns of a booking, before anything happened
+const BOOKING_TOKEN = 51000;
+const EMPTY_FLOW = {
+  booking_no: null, stage: 'token_paid', allotment_no: null, allotted_at: null, agreement_registration_no: null,
+  agreement_signed_at: null, payment_plan: null, bank_name: null, loan_amount: null, interest_rate: null,
+  tenure_years: null, sanction_reference: null, possession_letter_no: null, possession_at: null, cancelled_at: null,
+};
+const documentNo = (kind, number, at) => `AAS/${kind}/${at.slice(0, 4)}/${String(number).padStart(4, '0')}`;
+
+function propertyCost(u) {
+  const p = priceBreakdown(u);
+  return p.base_price + p.floor_rise_charge + p.parking_charge + p.gst;
+}
+function recordPayment(bookingId, kind, payer, amount, reference_no, paid_at = nowIso(), demand_id = null) {
+  const id = payments.length + 1;
+  const p = { id, booking_id: bookingId, demand_id, kind, payer, amount, reference_no, receipt_no: documentNo('RC', id, paid_at), paid_at };
+  payments.push(p);
+  return { ...p };
+}
+function cleanReference(value) {
+  const text = String(value || '').trim();
+  if (!/^[A-Za-z0-9]{12,22}$/.test(text)) fail('Enter a valid UTR / reference number (12–22 letters or digits)');
+  return text.toUpperCase();
+}
+function cancelUntil(b) {
+  const agreementPaid = payments.some((p) => p.booking_id === b.id && p.kind === 'agreement');
+  if (b.status !== 'confirmed' || agreementPaid || !['token_paid', 'allotted'].includes(b.stage)) return null;
+  const until = nowIso(new Date(new Date(b.booked_at).getTime() + 15 * 24 * 3600 * 1000));
+  return isPast(until) ? null : until;
+}
+function seedPaperwork(id, u, homeLoan) {
+  const at = '2026-06-20T10:00:00Z';
+  const price = priceBreakdown(u);
+  recordPayment(id, 'token', 'buyer', BOOKING_TOKEN, `UTR20260610${String(id).padStart(6, '0')}`, '2026-06-10T09:30:00Z');
+  recordPayment(id, 'agreement', 'buyer', roundHalfUp(propertyCost(u) / 10) - BOOKING_TOKEN, `UTR20260618${String(id).padStart(6, '0')}`, at);
+  recordPayment(id, 'govt_charges', 'buyer', price.stamp_duty + price.registration_fee, `UTR20260618${String(id).padStart(6, '0')}`, at);
+  return {
+    booking_no: documentNo('BK', id, at), stage: 'plan_selected', allotment_no: documentNo('AL', id, at), allotted_at: at,
+    agreement_registration_no: `REG/2026/${String(id).padStart(5, '0')}`, agreement_signed_at: at, payment_plan: 'self',
+    ...(homeLoan ? {
+      payment_plan: 'home_loan', bank_name: 'HDFC Bank', loan_amount: roundHalfUp(propertyCost(u) * 0.8),
+      interest_rate: 8.5, tenure_years: 20, sanction_reference: 'HDFC/HL/2026/77812',
+    } : {}),
+  };
+}
 
 (function seedBookings() {
   let id = 1;
@@ -256,10 +303,12 @@ const demands = [];
       buyer_name: isArjun ? 'Arjun Shah' : 'Offline Buyer',
       phone: isArjun ? '9824012345' : '9900000000',
       co_owner_name: null,
-      token_amount: 200000,
+      token_amount: BOOKING_TOKEN,
       visit_needs: [],
       status: 'confirmed',
       booked_at: '2026-06-10T09:30:00Z',
+      ...EMPTY_FLOW,
+      ...seedPaperwork(id - 1, u, isArjun),
     });
   }
   const arjun = bookings.find((b) => b.buyer_id === 2);
@@ -289,6 +338,8 @@ function bookingJson(b) {
     visit_needs: [...b.visit_needs],
     status: b.status,
     booked_at: b.booked_at,
+    ...Object.fromEntries(Object.keys(EMPTY_FLOW).map((k) => [k, b[k]])),
+    cancel_until: cancelUntil(b),
   };
 }
 // Admin list item = Booking + project_id (CONTRACT 8.7).
@@ -501,6 +552,7 @@ export function holdUnit(token, unitId) {
   const u = findUnit(unitId);
   if (!u) fail('Flat not found');
   if (u.status === 'booked') fail('This flat is already booked');
+  ensureCanBook(token, u.id);
   if (u.status === 'on_hold') {
     if (u.held_by !== user.id) fail('This flat is on hold by another buyer. Try again in a few minutes');
     return { unit_id: u.id, status: u.status, hold_until: u.hold_until };
@@ -527,25 +579,24 @@ export function createBooking(token, data = {}) {
   const user = requireRole(token, ['buyer']);
   const buyer_name = (data.buyer_name || '').trim();
   const phone = String(data.phone || '').trim();
-  const token_amount = Number(data.token_amount);
   if (!buyer_name) fail('buyer_name is required');
   if (!/^\d{10}$/.test(phone)) fail('phone must be 10 digits');
-  if (!Number.isFinite(token_amount) || token_amount <= 0) fail('token_amount must be more than 0');
   const needs = data.visit_needs ?? [];
   if (!Array.isArray(needs) || needs.some((n) => !VISIT_NEEDS.includes(n))) fail('visit_needs has an unknown value');
+
+  const reference_no = cleanReference(data.token_reference);
 
   const u = findUnit(data.unit_id);
   if (!u) fail('Flat not found');
   if (u.status === 'booked') fail('This flat is already booked');
+  ensureCanBook(token, u.id);
   // Check hold ownership BEFORE freeing expired holds, so an expired own hold gets the right message.
   if (u.status !== 'on_hold' || u.held_by !== user.id) fail('Hold this flat first');
   if (isPast(u.hold_until)) {
     freeExpiredHolds();
     fail('Your hold has expired. Please hold the flat again');
   }
-  const total = priceBreakdown(u).total_price;
-  if (token_amount > total * 0.1) fail('Token amount cannot be more than 10% of the flat price (RERA rule)');
-  if (bookings.some((b) => b.unit_id === u.id)) fail('This flat is already booked'); // UNIQUE(unit_id)
+  if (bookings.some((b) => b.unit_id === u.id && b.status === 'confirmed')) fail('This flat is already booked');
 
   const booking = {
     id: Math.max(0, ...bookings.map((b) => b.id)) + 1,
@@ -554,34 +605,55 @@ export function createBooking(token, data = {}) {
     buyer_name,
     phone,
     co_owner_name: (data.co_owner_name || '').trim() || null,
-    token_amount: Math.round(token_amount),
+    token_amount: BOOKING_TOKEN,
     visit_needs: [...needs],
     status: 'confirmed',
     booked_at: nowIso(),
+    ...EMPTY_FLOW,
   };
+  booking.booking_no = documentNo('BK', booking.id, booking.booked_at);
   bookings.push(booking);
+  const payment = recordPayment(booking.id, 'token', 'buyer', BOOKING_TOKEN, reference_no, booking.booked_at);
   u.status = 'booked';
   u.held_by = null;
   u.hold_until = null;
-  return bookingJson(booking);
+  return { ...bookingJson(booking), payment };
+}
+
+export function cancelBooking(token, bookingId) {
+  const user = requireRole(token, ['buyer']);
+  const b = bookings.find((x) => x.id === Number(bookingId));
+  if (!b) fail('Booking not found');
+  if (b.buyer_id !== user.id) fail('This is not your booking');
+  if (b.status === 'cancelled') fail('This booking is already cancelled');
+  if (!cancelUntil(b)) fail('Cancellation with full refund is only possible within 15 days and before the agreement');
+  b.status = 'cancelled';
+  b.cancelled_at = nowIso();
+  findUnit(b.unit_id).status = 'available';
+  const day = b.cancelled_at.slice(0, 10).replaceAll('-', '');
+  const payment = recordPayment(b.id, 'refund', 'buyer', -b.token_amount, `REFUND${day}${String(b.id).padStart(6, '0')}`, b.cancelled_at);
+  return { ...bookingJson(b), payment };
 }
 
 export function getMyBooking(token) {
   const user = requireRole(token, ['buyer']);
   const mine = bookings.filter((b) => b.buyer_id === user.id);
-  if (mine.length === 0) return { booking: null, unit: null, demands: [], summary: null };
-  const b = mine.reduce((a, c) => (c.booked_at > a.booked_at || (c.booked_at === a.booked_at && c.id > a.id) ? c : a));
+  if (mine.length === 0) return { booking: null, unit: null, demands: [], payments: [], summary: null };
+  const active = mine.filter((x) => x.status === 'confirmed');   // an active booking comes before a cancelled one
+  const b = (active.length ? active : mine).reduce((a, c) => (c.booked_at > a.booked_at || (c.booked_at === a.booked_at && c.id > a.id) ? c : a));
   const u = findUnit(b.unit_id);
   const ds = demandsOf(b.id);
+  const ps = payments.filter((p) => p.booking_id === b.id);
   const paidDemands = ds.filter((d) => d.status === 'paid').reduce((s, d) => s + d.amount, 0);
   const pending = ds.filter((d) => d.status === 'due' || d.status === 'overdue').reduce((s, d) => s + d.amount, 0);
   return {
     booking: bookingJson(b),
     unit: unitJson(u),
     demands: ds,
+    payments: clone(ps),
     summary: {
       total_price: priceBreakdown(u).total_price,
-      paid_amount: b.token_amount + paidDemands,
+      paid_amount: ps.reduce((s, p) => s + p.amount, 0) + paidDemands,
       pending_amount: pending,
     },
   };
@@ -644,6 +716,7 @@ export function createPaymentDemand(data = {}) {
   }
   const b = bookings.find((x) => x.id === Number(data.booking_id));
   if (!b) fail('Booking not found');
+  if (b.status === 'cancelled') fail('This booking is cancelled');
   const m = milestones.find((x) => x.id === Number(data.milestone_id));
   if (!m) fail('Milestone not found');
   if (m.project_id !== findUnit(b.unit_id).project_id) fail('This milestone belongs to another project');
@@ -823,6 +896,11 @@ export function getBookingEligibility(token, unitId) {
   return { can_book: false, reason, visit_id: null };
 }
 
+function ensureCanBook(token, unitId) {
+  const answer = getBookingEligibility(token, unitId);
+  if (!answer.can_book) fail(answer.reason);
+}
+
 // GET /api/admin/summary?project_id= (CONTRACT 8.8) – numbers for ONE project.
 export function getAdminSummary(projectId = 1) {
   freeExpiredHolds();
@@ -839,7 +917,7 @@ export function getAdminSummary(projectId = 1) {
     under_construction_units: pUnits.filter((u) => shownStatus(u, builtFloors) === 'under_construction').length,
     on_hold_units: pUnits.filter((u) => u.status === 'on_hold').length,
     booked_units: pUnits.filter((u) => u.status === 'booked').length,
-    total_collected: confirmed.reduce((s, b) => s + b.token_amount, 0)
+    total_collected: payments.filter((p) => confirmedIds.has(p.booking_id) && p.kind !== 'govt_charges').reduce((s, p) => s + p.amount, 0)
       + ds.filter((d) => d.status === 'paid').reduce((s, d) => s + d.amount, 0),
     total_pending: ds.filter((d) => d.status !== 'paid').reduce((s, d) => s + d.amount, 0),
     pending_proofs: milestones.filter((m) => m.project_id === pid && m.status === 'pending').length,

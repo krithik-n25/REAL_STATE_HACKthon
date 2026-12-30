@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from app.config import HOLD_MINUTES
 from app.db import get_db, now_iso, transaction
+from app.eligibility import ensure_can_book
 from app.errors import api_error
 from app.pricing import price_breakdown, total_price
 from app.security import require_role
@@ -130,6 +131,7 @@ def hold_unit(
             api_error(404, "Flat not found")
         if unit["status"] == "booked":
             api_error(409, "This flat is already booked")
+        ensure_can_book(conn, user["id"], unit["project_id"])
         if unit["status"] == "on_hold":
             if unit["held_by"] != user["id"]:
                 api_error(409, "This flat is on hold by another buyer. Try again in a few minutes")

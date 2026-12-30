@@ -2,10 +2,18 @@
 import json
 
 from app.db import now_iso
+from app.payments import cancel_until
+
+# Phase 5-B columns, shown as they are stored
+FLOW_FIELDS = (
+    "booking_no", "stage", "allotment_no", "allotted_at", "agreement_registration_no",
+    "agreement_signed_at", "payment_plan", "bank_name", "loan_amount", "interest_rate",
+    "tenure_years", "sanction_reference", "possession_letter_no", "possession_at", "cancelled_at",
+)
 
 
 def booking_to_json(row) -> dict:
-    """row = a bookings row joined with the flat's unit_no."""
+    """row = a row of bookings.BOOKING_SQL."""
     return {
         "id": row["id"],
         "unit_id": row["unit_id"],
@@ -18,6 +26,8 @@ def booking_to_json(row) -> dict:
         "visit_needs": json.loads(row["visit_needs"]),
         "status": row["status"],
         "booked_at": row["booked_at"],
+        **{name: row[name] for name in FLOW_FIELDS},
+        "cancel_until": cancel_until(row),
     }
 
 

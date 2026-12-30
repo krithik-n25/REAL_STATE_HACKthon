@@ -3,10 +3,17 @@ import shutil
 from html import escape
 from pathlib import Path
 
-from app.config import DB_PATH, SEED_PHOTO_DIR, UPLOAD_DIR
+from app.config import BOOKING_TOKEN, DB_PATH, SEED_PHOTO_DIR, UPLOAD_DIR
 from app.db import get_conn, now_iso
 from app.default_floor_plans import insert_default_floor_plans
-from app.pricing import round_half_up, total_price
+from app.payments import document_no, record_payment
+from app.pricing import (
+    agreement_amount,
+    government_charges,
+    property_cost,
+    round_half_up,
+    total_price,
+)
 from app.security import hash_password
 from app.standard_milestones import STANDARD_MILESTONES
 from app.unit_factory import build_units, insert_project, insert_units
@@ -183,19 +190,51 @@ def seed_project(conn, project: dict, photos: list[Path]):
 
 def seed_bookings(conn, project_id: int, booked: list[str]):
     for unit_no in booked:
-        unit_id = conn.execute(
-            "SELECT id FROM units WHERE project_id = ? AND unit_no = ?", (project_id, unit_no)
-        ).fetchone()["id"]
+        unit = conn.execute(
+            "SELECT * FROM units WHERE project_id = ? AND unit_no = ?", (project_id, unit_no)
+        ).fetchone()
         if (project_id, unit_no) == (1, "A-302"):
-            buyer = (ARJUN, "Arjun Shah", "9824012345", 200_000)
+            buyer = (ARJUN, "Arjun Shah", "9824012345")
         else:
-            buyer = (OFFLINE, "Offline Buyer", "9000000000", 100_000)
-        conn.execute(
+            buyer = (OFFLINE, "Offline Buyer", "9000000000")
+        booking_id = conn.execute(
             "INSERT INTO bookings (unit_id, buyer_id, buyer_name, phone, token_amount, visit_needs, "
             "status, booked_at) VALUES (?, ?, ?, ?, ?, '[]', 'confirmed', '2026-11-20T10:00:00Z')",
-            (unit_id, *buyer),
-        )
-        conn.execute("UPDATE units SET status = 'booked' WHERE id = ?", (unit_id,))
+            (unit["id"], *buyer, BOOKING_TOKEN),
+        ).lastrowid
+        conn.execute("UPDATE units SET status = 'booked' WHERE id = ?", (unit["id"],))
+        seed_paperwork(conn, booking_id, unit, home_loan=buyer[0] == ARJUN)
+
+
+def seed_paperwork(conn, booking_id: int, unit, home_loan: bool):
+    """Token, allotment letter, agreement and payment plan are done: ready for stage payments."""
+    signed = "2026-11-28T10:00:00Z"
+    plan = {
+        "booking_no": document_no("BK", booking_id, signed),
+        "stage": "plan_selected",
+        "allotment_no": document_no("AL", booking_id, signed),
+        "allotted_at": "2026-11-22T10:00:00Z",
+        "agreement_registration_no": f"REG/2026/{booking_id:05d}",
+        "agreement_signed_at": signed,
+        "payment_plan": "self",
+    }
+    if home_loan:
+        plan |= {
+            "payment_plan": "home_loan", "bank_name": "HDFC Bank",
+            "loan_amount": round_half_up(property_cost(unit) * 80 / 100),
+            "interest_rate": 8.5, "tenure_years": 20, "sanction_reference": "HDFC/HL/2026/77812",
+        }
+    conn.execute(
+        f"UPDATE bookings SET {', '.join(f'{name} = :{name}' for name in plan)} WHERE id = :id",
+        {**plan, "id": booking_id},
+    )
+    for day, kind, amount in (
+        ("20", "token", BOOKING_TOKEN),
+        ("25", "agreement", agreement_amount(unit)),
+        ("25", "govt_charges", government_charges(unit)),
+    ):
+        record_payment(conn, booking_id, kind, "buyer", amount,
+                       f"UTR202611{day}{booking_id:06d}", paid_at=f"2026-11-{day}T10:00:00Z")
 
 
 def proof_photo(seq: int, name: str, photos: list[Path]) -> str:

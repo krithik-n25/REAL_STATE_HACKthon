@@ -1,5 +1,11 @@
 # THE one price function. Every total shown anywhere comes from here.
-from app.config import GST_PERCENT, REGISTRATION_PERCENT, STAMP_DUTY_PERCENT
+from app.config import (
+    BOOKING_TOKEN,
+    GST_PERCENT,
+    REGISTRATION_PERCENT,
+    RERA_MAX_BEFORE_AGREEMENT,
+    STAMP_DUTY_PERCENT,
+)
 
 
 def round_half_up(x: float) -> int:
@@ -34,3 +40,19 @@ def price_breakdown(u) -> dict:
 
 def total_price(u) -> int:
     return price_breakdown(u)["total_price"]
+
+
+def property_cost(u) -> int:
+    """What Aashray (the builder) is paid: no government charges, no maintenance deposit."""
+    p = price_breakdown(u)
+    return p["base_price"] + p["floor_rise_charge"] + p["parking_charge"] + p["gst"]
+
+
+def government_charges(u) -> int:
+    p = price_breakdown(u)
+    return p["stamp_duty"] + p["registration_fee"]
+
+
+def agreement_amount(u) -> int:
+    """Token + this = exactly 10% of the property cost, the RERA limit before the agreement."""
+    return round_half_up(property_cost(u) * RERA_MAX_BEFORE_AGREEMENT / 100) - BOOKING_TOKEN

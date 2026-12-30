@@ -6,6 +6,8 @@ import httpx
 import pytest
 
 from app import ai_service
+from app.pricing import property_cost
+from tests.conftest import add_visit
 from tests.test_phase2 import NEW_ID, PROJECT, assert_error, login
 
 KEY = "test-key-that-must-stay-secret"
@@ -410,14 +412,18 @@ def test_summary(client, riya, engineer, admin, db):
         return r.json()
 
     paid = db.execute("SELECT amount FROM payment_demands").fetchone()["amount"]
-    collected = 200000 + 9 * 100000 + paid
+    # Every seeded booking paid 10% of its property cost to Aashray; stamp duty is not our money.
+    ten_percent = sum(property_cost(u) // 10 for u in db.execute(
+        "SELECT * FROM units WHERE project_id = 1 AND status = 'booked'"))
+    collected = ten_percent + paid
     # 5 of 8 floors are built: 24 flats are not, and 3 of those are already booked.
     fresh = {"total_units": 64, "available_units": 33, "under_construction_units": 21,
              "on_hold_units": 0, "booked_units": 10,
              "total_collected": collected, "total_pending": 0, "pending_proofs": 4}
     assert summary() == fresh
 
-    client.post("/api/units/9/hold", headers=riya)
+    add_visit(db)
+    assert client.post("/api/units/9/hold", headers=riya).status_code == 200
     assert summary() == {**fresh, "available_units": 32, "on_hold_units": 1}
     db.execute("UPDATE units SET hold_until = '2020-01-01T00:00:00Z' WHERE id = 9")
     assert summary() == fresh  # expired holds are freed first

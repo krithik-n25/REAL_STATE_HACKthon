@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { ArrowUpRight, Building2, Plus, X, Send, ShieldCheck, Info, Phone, CalendarDays, Users, ClipboardList, MapPinCheck, Map as MapIcon, BadgeInfo } from 'lucide-react';
 import { checkInVisit, createPaymentDemand, getAllBookings, getMilestones, getPaymentDemands, getSiteVisits } from '../api/api.js';
 import { formatDate, formatRupees } from '../utils/format.js';
+import { stageLabel } from '../utils/booking.js';
 import DemandCard from '../components/DemandCard.jsx';
 import VisitList from '../components/VisitList.jsx';
 import SummaryCards from '../components/SummaryCards.jsx';
@@ -13,6 +14,7 @@ import AdminBuildings from '../components/AdminBuildings.jsx';
 import CompanyProfileForm from '../components/CompanyProfileForm.jsx';
 import ProjectPicker from '../components/ProjectPicker.jsx';
 import '../styles/phase5.css';
+import '../styles/phase5b.css';
 import '../styles/phase4.css';
 import '../styles/phase3.css';
 
@@ -173,7 +175,7 @@ export default function AdminPage() {
                   <th>Flat</th>
                   <th>Buyer</th>
                   <th>Phone</th>
-                  <th>Token</th>
+                  <th>Stage</th>
                   <th>Booked</th>
                   <th>Visit needs</th>
                 </tr>
@@ -191,7 +193,7 @@ export default function AdminPage() {
                     <td className="unit-cell">{b.unit_no}</td>
                     <td>{b.buyer_name}</td>
                     <td className="num">{b.phone}</td>
-                    <td className="num">{formatRupees(b.token_amount)}</td>
+                    <td><span className={`chip chip--${b.status === 'cancelled' ? 'cancelled' : 'soft'}`}>{stageLabel(b)}</span></td>
                     <td className="num">{formatDate(b.booked_at)}</td>
                     <td>
                       {b.visit_needs.length === 0 ? <span className="muted">–</span> : (
@@ -227,6 +229,7 @@ function BookingDrawer({ booking, onClose, onChanged }) {
   const [error, setError] = useState('');
   const [dates, setDates] = useState({});
   const [raisingId, setRaisingId] = useState(null);
+  const cancelled = booking.status === 'cancelled';
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -285,7 +288,7 @@ function BookingDrawer({ booking, onClose, onChanged }) {
       >
         <div className="drawer-head">
           <div>
-            <p className="eyebrow">Booking #{booking.id}</p>
+            <p className="eyebrow">{booking.booking_no}</p>
             <h2 className="drawer-title">{booking.unit_no}</h2>
             <div className="demand-meta">
               <span><Users size={14} /> {booking.buyer_name}{booking.co_owner_name ? ` + ${booking.co_owner_name}` : ''}</span>
@@ -297,7 +300,9 @@ function BookingDrawer({ booking, onClose, onChanged }) {
         </div>
 
         <div className="drawer-body">
-          <p className="p3-hint"><ShieldCheck size={15} /> Demands are allowed only after the site engineer uploads photo proof.</p>
+          {cancelled
+            ? <p>This booking was cancelled on {formatDate(booking.cancelled_at)}. The token of {formatRupees(booking.token_amount)} is refunded and the flat is free again.</p>
+            : <p className="p3-hint"><ShieldCheck size={15} /> Demands are allowed only after the site engineer uploads photo proof.</p>}
 
           {loading && <div className="center-state"><div className="spinner" /></div>}
           {!loading && error && (
@@ -307,7 +312,7 @@ function BookingDrawer({ booking, onClose, onChanged }) {
             </div>
           )}
 
-          {!loading && !error && milestones.map((m) => {
+          {!loading && !error && !cancelled && milestones.map((m) => {
             const demand = demands.find((d) => d.milestone_id === m.id);
             const hasProof = m.status === 'done' && !!m.proof_url;
             return (

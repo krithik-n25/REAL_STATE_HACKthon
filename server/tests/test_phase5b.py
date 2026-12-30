@@ -1,9 +1,12 @@
 """Phase 5-B: the real Indian home-buying flow (CONTRACT section 10)."""
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from tests.test_phase2 import assert_error
-from tests.test_phase3 import NOT_ALLOWED, admin, arjun, engineer, riya  # noqa: F401 (fixtures)
-from tests.test_phase4 import SLOT, book_visit, check_in
+from tests.test_phase3 import BAD_UTR, UTR, book, hold, unit
+from tests.test_phase4 import (  # noqa: F401 (fixtures)
+    NOT_ALLOWED, admin, arjun, book_visit, check_in, engineer, riya)
 
 A201, A202, MUMBAI_FLAT = 9, 10, 65  # flats 1-64 are Aashray Residency, 65+ Aashray Apartments
 
@@ -88,3 +91,156 @@ def test_seeded_visit(client, riya, arjun):
     assert visits(riya) == []
     [visit] = visits(arjun)
     assert (visit["unit_no"], visit["status"], visit["decision"]) == ("A-302", "checked_in", "interested")
+
+
+# ---------- Part 2: token booking + cancel rule ----------
+NO_REFUND = "Cancellation with full refund is only possible within 15 days and before the agreement"
+
+
+@pytest.fixture
+def visited(client, riya, admin):
+    visit = book_visit(client, riya).json()
+    check_in(client, admin, visit["id"], visit["otp"])
+    decide(client, riya, visit["id"])
+
+
+@pytest.fixture
+def booked(client, riya, visited):
+    assert hold(client, riya).status_code == 200
+    r = book(client, riya)
+    assert r.status_code == 201
+    return r.json()
+
+
+def cancel(client, who, booking_id):
+    return client.post(f"/api/bookings/{booking_id}/cancel", headers=who)
+
+
+def mine(client, who):
+    return client.get("/api/bookings/mine", headers=who).json()
+
+
+def test_hold_and_booking_need_the_visit(client, riya, admin, db):
+    def refused(reason):
+        assert_error(hold(client, riya), 403, reason)
+        assert_error(book(client, riya), 403, reason)
+        assert unit(client)["status"] == "available"
+
+    refused(VISIT_FIRST)
+    visit = book_visit(client, riya).json()
+    refused(VISIT_SCHEDULED)
+    check_in(client, admin, visit["id"], visit["otp"])
+    refused(TELL_US)
+    decide(client, riya, visit["id"])
+    assert hold(client, riya).status_code == 200
+    decide(client, riya, visit["id"], "not_interested")  # changed their mind while holding
+    assert_error(book(client, riya), 403, TELL_US)
+
+
+def test_token_is_fixed_and_gets_a_receipt(client, riya, visited, db):
+    hold(client, riya)
+    r = book(client, riya, token_amount=1, token_reference=f" {UTR.lower()} ")  # amount is ignored
+    assert r.status_code == 201
+    b = r.json()
+    year = b["booked_at"][:4]
+    assert (b["token_amount"], b["stage"]) == (51000, "token_paid")
+    assert b["booking_no"] == f"AAS/BK/{year}/{b['id']:04d}"
+    p = b["payment"]
+    assert p == {
+        "id": p["id"], "booking_id": b["id"], "demand_id": None, "kind": "token", "payer": "buyer",
+        "amount": 51000, "reference_no": UTR, "receipt_no": f"AAS/RC/{year}/{p['id']:04d}",
+        "paid_at": b["booked_at"],
+    }
+    assert mine(client, riya)["payments"] == [p]
+    receipts = [r["receipt_no"] for r in db.execute("SELECT receipt_no FROM payments")]
+    assert len(receipts) == len(set(receipts))
+
+
+def test_failed_booking_saves_no_payment(client, riya, booked, db):
+    before = db.execute("SELECT COUNT(*) FROM payments").fetchone()[0]
+    assert_error(book(client, riya), 409, "This flat is already booked")
+    assert db.execute("SELECT COUNT(*) FROM payments").fetchone()[0] == before
+
+
+def test_cancel_refunds_and_frees_the_flat(client, riya, arjun, booked, admin):
+    until = datetime.fromisoformat(booked["booked_at"]) + timedelta(days=15)
+    assert booked["cancel_until"] == until.strftime("%Y-%m-%dT%H:%M:%SZ")
+    r = cancel(client, riya, booked["id"])
+    assert r.status_code == 200
+    b = r.json()
+    assert (b["status"], b["cancel_until"]) == ("cancelled", None)
+    assert b["cancelled_at"].endswith("Z")
+    refund = b["payment"]
+    assert (refund["kind"], refund["payer"], refund["amount"]) == ("refund", "buyer", -51000)
+    assert refund["receipt_no"] != booked["payment"]["receipt_no"]
+    assert unit(client)["status"] == "available"
+    after = mine(client, riya)
+    assert after["booking"]["status"] == "cancelled"
+    assert [p["kind"] for p in after["payments"]] == ["token", "refund"]
+    assert after["summary"]["paid_amount"] == 0
+    assert_error(cancel(client, riya, booked["id"]), 409, "This booking is already cancelled")
+
+    # The flat can be booked again, also by somebody else, and the old booking stays on record.
+    assert hold(client, arjun).status_code == 200
+    assert book(client, arjun).status_code == 201
+    items = client.get("/api/bookings", headers=admin).json()["bookings"]
+    assert [b["status"] for b in items if b["unit_id"] == A201] == ["confirmed", "cancelled"]
+
+
+def test_an_active_booking_is_shown_before_a_newer_cancelled_one(client, arjun):
+    hold(client, arjun)
+    new = book(client, arjun).json()
+    assert mine(client, arjun)["booking"]["unit_no"] == "A-201"
+    cancel(client, arjun, new["id"])
+    assert mine(client, arjun)["booking"]["unit_no"] == "A-302"
+
+
+def test_cancel_only_within_15_days(client, riya, booked, db):
+    def booked_days_ago(**ago):
+        at = (datetime.now(timezone.utc) - timedelta(**ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        db.execute("UPDATE bookings SET booked_at = ? WHERE id = ?", (at, booked["id"]))
+
+    booked_days_ago(days=15, minutes=1)
+    assert mine(client, riya)["booking"]["cancel_until"] is None
+    assert_error(cancel(client, riya, booked["id"]), 409, NO_REFUND)
+    assert unit(client)["status"] == "booked"
+    booked_days_ago(days=14, hours=23)
+    assert cancel(client, riya, booked["id"]).status_code == 200
+
+
+def test_cancel_only_before_the_agreement(client, riya, booked, db):
+    db.execute("UPDATE bookings SET stage = 'agreement_signed' WHERE id = ?", (booked["id"],))
+    assert_error(cancel(client, riya, booked["id"]), 409, NO_REFUND)
+    # Agreement money already paid, but not registered yet: a token refund would lose that money.
+    db.execute("UPDATE bookings SET stage = 'allotted' WHERE id = ?", (booked["id"],))
+    db.execute("INSERT INTO payments (booking_id, kind, payer, amount, reference_no, receipt_no, paid_at) "
+               "VALUES (?, 'agreement', 'buyer', 450700, ?, 'TEST/1', '2026-12-30T10:00:00Z')",
+               (booked["id"], UTR))
+    assert_error(cancel(client, riya, booked["id"]), 409, NO_REFUND)
+
+
+def test_cancel_errors(client, riya, arjun, engineer, admin, booked):
+    for who in (engineer, admin):
+        assert_error(cancel(client, who, booked["id"]), 403, NOT_ALLOWED)
+    assert_error(cancel(client, arjun, booked["id"]), 403, "This is not your booking")
+    assert_error(cancel(client, riya, 999), 404, "Booking not found")
+
+
+def test_no_demand_for_a_cancelled_booking(client, riya, admin, booked):
+    cancel(client, riya, booked["id"])
+    r = client.post("/api/payment-demands", headers=admin, json={
+        "booking_id": booked["id"], "milestone_id": 2, "due_date": "2099-01-20T00:00:00Z"})
+    assert_error(r, 409, "This booking is cancelled")
+
+
+def test_seeded_bookings_follow_the_real_flow(client, db, arjun):
+    rows = db.execute("SELECT * FROM bookings").fetchall()
+    assert {(b["stage"], b["token_amount"]) for b in rows} == {("plan_selected", 51000)}
+    assert {b["payment_plan"] for b in rows if b["buyer_id"] == 5} == {"self"}
+    for b in rows:
+        paid = db.execute("SELECT kind, amount FROM payments WHERE booking_id = ? ORDER BY id", (b["id"],))
+        assert [p["kind"] for p in paid][:3] == ["token", "agreement", "govt_charges"]
+    b = mine(client, arjun)["booking"]
+    assert (b["payment_plan"], b["bank_name"], b["loan_amount"], b["interest_rate"], b["tenure_years"]) == (
+        "home_loan", "HDFC Bank", 4030400, 8.5, 20)
+    assert all(b[k] for k in ("allotment_no", "agreement_registration_no", "sanction_reference"))

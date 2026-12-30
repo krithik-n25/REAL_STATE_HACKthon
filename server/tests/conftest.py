@@ -31,6 +31,15 @@ def client(seeded_db):
         yield c
 
 
+def add_visit(conn, buyer_id=1, unit_id=9):
+    """A verified visit with a "yes", so this buyer may book in that building."""
+    conn.execute(
+        "INSERT INTO site_visits (buyer_id, unit_id, visit_at, otp, status, checked_in_at, created_at, "
+        "decision, decided_at) VALUES (?, ?, '2026-12-01T10:00:00Z', '1111', 'checked_in', "
+        "'2026-12-01T10:00:00Z', '2026-12-01T09:00:00Z', 'interested', '2026-12-01T11:00:00Z')",
+        (buyer_id, unit_id))
+
+
 @pytest.fixture
 def db(client):
     conn = get_conn()

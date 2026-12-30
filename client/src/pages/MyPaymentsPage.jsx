@@ -5,7 +5,9 @@ import toast from 'react-hot-toast';
 import { ArrowUpRight, Building2, CalendarDays, Wallet, KeyRound, ShieldCheck, Home } from 'lucide-react';
 import { decideVisit, getMilestones, getMyBooking, getProject, getSiteVisits, payDemand } from '../api/api.js';
 import { formatDate, formatRupees } from '../utils/format.js';
+import CancelBooking from '../components/CancelBooking.jsx';
 import DemandCard from '../components/DemandCard.jsx';
+import PaymentList from '../components/PaymentList.jsx';
 import MilestoneTimeline from '../components/MilestoneTimeline.jsx';
 import VisitDecisionCard from '../components/VisitDecisionCard.jsx';
 import VisitList from '../components/VisitList.jsx';
@@ -133,14 +135,23 @@ export default function MyPaymentsPage() {
     </motion.div>
   );
 
-  if (!mine || !mine.booking) {
+  const cancelled = mine && mine.booking && mine.booking.status === 'cancelled' ? mine.booking : null;
+
+  if (!mine || !mine.booking || cancelled) {
     return (
       <section className="section p3-page">
         {header}
         {decisionCards}
+        {cancelled && (
+          <motion.div className="card receipts-card" {...rise()}>
+            <h2 className="section-title-sm">Booking {cancelled.booking_no} is <em>cancelled</em></h2>
+            <p>Flat {cancelled.unit_no} was cancelled on {formatDate(cancelled.cancelled_at)}. Your full token of {formatRupees(cancelled.token_amount)} is refunded.</p>
+            <PaymentList payments={mine.payments} />
+          </motion.div>
+        )}
         <motion.div className="card p3-empty" {...rise()}>
           <span className="p3-empty-icon"><Home size={28} /></span>
-          <h2 className="section-title">You haven't booked <em>a flat yet</em></h2>
+          <h2 className="section-title">{cancelled ? <>Looking for <em>another home?</em></> : <>You haven't booked <em>a flat yet</em></>}</h2>
           <p className="section-lead">Start with a free site visit. Once you have seen the building and said yes, you can book – your payments and the builder's photo proof will show up here.</p>
           <Link to="/#explore" className="btn btn-primary">Explore flats <ArrowUpRight size={16} /></Link>
         </motion.div>
@@ -149,7 +160,7 @@ export default function MyPaymentsPage() {
     );
   }
 
-  const { booking, unit, demands, summary } = mine;
+  const { booking, unit, demands, payments, summary } = mine;
   const paidPct = summary && summary.total_price > 0 ? Math.min(100, (summary.paid_amount / summary.total_price) * 100) : 0;
 
   return (
@@ -165,7 +176,7 @@ export default function MyPaymentsPage() {
             <div className="pay-head-meta">
               {projectName && <span><Building2 size={15} /> {projectName}</span>}
               <span><CalendarDays size={15} /> Booked {formatDate(booking.booked_at)}</span>
-              <span><KeyRound size={15} /> Token paid {formatRupees(booking.token_amount)}</span>
+              <span><KeyRound size={15} /> {booking.booking_no}</span>
               {unit && <span className="muted small">{unit.bhk} BHK · {unit.carpet_area} sq ft carpet</span>}
             </div>
           </div>
@@ -186,6 +197,12 @@ export default function MyPaymentsPage() {
               </div>
             </div>
           )}
+        </motion.div>
+
+        <motion.div className="card receipts-card" {...rise(0.05)}>
+          <h2 className="section-title-sm">Payments and <em>receipts</em></h2>
+          <PaymentList payments={payments} />
+          {booking.cancel_until && <CancelBooking booking={booking} onCancelled={() => load(true)} />}
         </motion.div>
 
         <motion.div {...rise(0.08)}>

@@ -23,7 +23,11 @@ STAMP_DUTY_PERCENT = 4.9
 REGISTRATION_PERCENT = 1
 
 HOLD_MINUTES = 15
-TOKEN_MAX_PERCENT = 10
+
+# Phase 5-B: the real buying flow
+BOOKING_TOKEN = 51_000          # fixed, refundable
+TOKEN_REFUND_DAYS = 15          # full refund if cancelled in time and before the agreement
+RERA_MAX_BEFORE_AGREEMENT = 10  # % of the property cost
 JWT_HOURS = 8
 
 ALLOWED_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]

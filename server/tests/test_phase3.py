@@ -6,6 +6,7 @@ import pytest
 
 from app.config import UPLOAD_DIR
 from app.db import parse_iso
+from tests.conftest import add_visit
 from tests.test_phase2 import NEW_ID, PROJECT, assert_error, login
 
 NEW_BOOKING = 41  # the seed has 40 bookings
@@ -20,14 +21,18 @@ NO_PROOF = "Cannot raise a demand: this milestone has no photo proof yet"
 BAD_DATE = "due_date must be a date like 2027-01-20T00:00:00Z"
 ONLY_IMAGES = "Only JPG or PNG photos are allowed"
 
+UTR = "HDFC26123000012345"
+BAD_UTR = "Enter a valid UTR / reference number (12–22 letters or digits)"
+
 BOOKING = {
     "unit_id": A201, "buyer_name": "Riya Patel", "phone": "9876543210",
-    "co_owner_name": "Meena Patel", "token_amount": 200000, "visit_needs": ["wheelchair"],
+    "co_owner_name": "Meena Patel", "visit_needs": ["wheelchair"], "token_reference": UTR,
 }
 
 
 @pytest.fixture
-def riya(client):
+def riya(client, db):
+    add_visit(db)  # Phase 5-B: visit first
     return login(client, "riya@aashray.in")
 
 
@@ -154,10 +159,8 @@ def test_booking(client, riya, arjun):
     r = book(client, riya)
     assert r.status_code == 201
     b = r.json()
-    assert b == {
-        "id": NEW_BOOKING, "buyer_id": 1, "unit_no": "A-201", "status": "confirmed",
-        "booked_at": b["booked_at"], **BOOKING,
-    }
+    sent = {k: v for k, v in BOOKING.items() if k != "token_reference"}
+    assert {**b, "id": NEW_BOOKING, "buyer_id": 1, "unit_no": "A-201", "status": "confirmed", **sent} == b
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", b["booked_at"])
     assert (unit(client)["status"], unit(client)["hold_until"]) == ("booked", None)
     assert_error(book(client, riya), 409, ALREADY_BOOKED)
@@ -173,14 +176,16 @@ def test_booking_needs_a_hold_and_a_real_flat(client, riya):
 @pytest.mark.parametrize("change, message", [
     ({"buyer_name": " ", "phone": "1"}, "buyer_name is required"),
     ({"buyer_name": None}, "buyer_name is required"),
-    ({"phone": "12345", "token_amount": 0}, "phone must be 10 digits"),
+    ({"phone": "12345", "token_reference": ""}, "phone must be 10 digits"),
     ({"phone": "9876543210\n"}, "phone must be 10 digits"),
     ({"phone": None}, "phone must be 10 digits"),
-    ({"token_amount": 0, "visit_needs": ["spa"]}, "token_amount must be more than 0"),
-    ({"token_amount": None}, "token_amount must be more than 0"),
+    ({"token_reference": None}, BAD_UTR),
+    ({"token_reference": ""}, BAD_UTR),
+    ({"token_reference": "HDFC2612300"}, BAD_UTR),
+    ({"token_reference": "A" * 23}, BAD_UTR),
+    ({"token_reference": "HDFC-2612-300012"}, BAD_UTR),
+    ({"token_reference": "૧૨૩૪૫૬૭૮૯૦૧૨"}, BAD_UTR),
     ({"visit_needs": ["wheelchair", "spa"]}, "visit_needs has an unknown value"),
-    ({"token_amount": 535962},
-     "Token amount cannot be more than 10% of the flat price (RERA rule)"),
 ])
 def test_booking_validation(client, riya, change, message):
     hold(client, riya)
@@ -188,9 +193,9 @@ def test_booking_validation(client, riya, change, message):
     assert unit(client)["status"] == "on_hold"  # the hold survives a typing mistake
 
 
-def test_token_of_exactly_ten_percent_is_allowed(client, riya):
+def test_optional_booking_fields(client, riya):
     hold(client, riya)
-    r = book(client, riya, token_amount=535961, co_owner_name=None, visit_needs=None)
+    r = book(client, riya, co_owner_name=None, visit_needs=None)
     assert r.status_code == 201
     assert (r.json()["co_owner_name"], r.json()["visit_needs"]) == (None, [])
 
@@ -221,7 +226,7 @@ def test_simultaneous_confirms_make_one_booking(client, riya, db):
 def test_my_booking(client, riya, arjun):
     r = client.get("/api/bookings/mine", headers=riya)
     assert (r.status_code, r.json()) == (
-        200, {"booking": None, "unit": None, "demands": [], "summary": None})
+        200, {"booking": None, "unit": None, "demands": [], "payments": [], "summary": None})
 
     mine = client.get("/api/bookings/mine", headers=arjun).json()
     assert mine["booking"]["unit_no"] == mine["unit"]["unit_no"] == "A-302"
@@ -229,7 +234,8 @@ def test_my_booking(client, riya, arjun):
     assert [d["milestone_name"] for d in mine["demands"]] == ["Foundation complete"]
     assert mine["summary"] == {
         "total_price": mine["unit"]["total_price"],
-        "paid_amount": 200000 + mine["demands"][0]["amount"],
+        # A-302 costs 5038000: 10% to Aashray, and 5.9% of 4810000 to the government
+        "paid_amount": 503800 + 283790 + mine["demands"][0]["amount"],
         "pending_amount": 0,
     }
 
@@ -238,7 +244,7 @@ def test_admin_booking_list(client, admin, riya_booking):
     r = client.get("/api/bookings", headers=admin)
     assert r.status_code == 200
     items = r.json()["bookings"]
-    assert items[0] == {**riya_booking, "project_id": 1}
+    assert items[0] == {**{k: v for k, v in riya_booking.items() if k != "payment"}, "project_id": 1}
     assert [b["id"] for b in items] == list(range(NEW_BOOKING, 0, -1))
 
 
@@ -311,7 +317,7 @@ def test_demand_and_payment(client, riya, arjun, engineer, admin, riya_booking):
     mine = client.get("/api/bookings/mine", headers=riya).json()
     assert mine["demands"] == [d]
     assert mine["summary"] == {
-        "total_price": 5359610, "paid_amount": 200000, "pending_amount": 803942}
+        "total_price": 5359610, "paid_amount": 51000, "pending_amount": 803942}
 
     def pay(who, demand_id=2):
         return client.patch(f"/api/payment-demands/{demand_id}/pay", headers=who)
@@ -324,7 +330,7 @@ def test_demand_and_payment(client, riya, arjun, engineer, admin, riya_booking):
     assert r.json()["paid_at"].endswith("Z")
     assert_error(pay(riya), 409, "This demand is already paid")
     assert client.get("/api/bookings/mine", headers=riya).json()["summary"] == {
-        "total_price": 5359610, "paid_amount": 1003942, "pending_amount": 0}
+        "total_price": 5359610, "paid_amount": 854942, "pending_amount": 0}
 
 
 def test_demand_errors(client, admin, riya_booking):

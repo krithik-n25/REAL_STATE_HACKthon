@@ -1,6 +1,8 @@
 """Visit first: a buyer can book in a building only after a verified visit there and a "yes"."""
 import sqlite3
 
+from app.errors import api_error
+
 
 def booking_eligibility(conn: sqlite3.Connection, buyer_id: int, project_id: int) -> dict:
     visits = conn.execute(
@@ -19,3 +21,9 @@ def booking_eligibility(conn: sqlite3.Connection, buyer_id: int, project_id: int
     else:
         reason = "Book a free site visit first"
     return {"can_book": False, "reason": reason, "visit_id": None}
+
+
+def ensure_can_book(conn: sqlite3.Connection, buyer_id: int, project_id: int) -> None:
+    answer = booking_eligibility(conn, buyer_id, project_id)
+    if not answer["can_book"]:
+        api_error(403, answer["reason"])

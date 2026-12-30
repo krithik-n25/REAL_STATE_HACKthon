@@ -771,3 +771,48 @@ SiteVisit (section 4) gets: "project_id": 1, "project_name": "Aashray Residency"
 
 Seed: Arjun has one checked-in visit to A-302 with the answer "interested". Riya has no visit and no booking.
 Pages: "My Payments" is now called "My Home" (the route stays /my-payments).
+
+### 10.3 Token booking and cancel rule
+The token is always ₹51,000 (BOOKING_TOKEN). The buyer never sends an amount, only the UTR / reference number
+(12–22 letters or digits, saved in capitals). No real money moves: we record payments with real-style references.
+
+property_cost = base_price + floor_rise_charge + parking_charge + gst (what Aashray is paid).
+Government charges = stamp_duty + registration_fee. Agreement amount = round(10% × property_cost) − 51000.
+
+New columns in `bookings`: booking_no · stage (token_paid · allotted · agreement_signed · plan_selected · possession,
+default token_paid) · allotment_no · allotted_at · agreement_registration_no · agreement_signed_at ·
+payment_plan (home_loan · self) · bank_name · loan_amount · interest_rate (REAL) · tenure_years · sanction_reference ·
+possession_letter_no · possession_at · cancelled_at. All are null until used, except stage.
+`unit_id` is no longer UNIQUE; index one_confirmed_booking_per_unit is UNIQUE (unit_id) WHERE status = 'confirmed'.
+
+New table `payments`: id · booking_id · demand_id (null) · kind (token · agreement · govt_charges · stage · refund) ·
+payer (buyer · bank) · amount (a refund is negative) · reference_no · receipt_no (UNIQUE) · paid_at · UNIQUE (demand_id, payer)
+
+Document numbers: AAS/<kind>/<year>/<id, 4 digits> with kind BK (booking), RC (receipt), AL (allotment).
+
+Payment:
+```json
+{
+  "id": 121, "booking_id": 41, "demand_id": null, "kind": "token", "payer": "buyer", "amount": 51000,
+  "reference_no": "HDFC26123000012345", "receipt_no": "AAS/RC/2026/0121", "paid_at": "2026-12-30T11:20:00Z"
+}
+```
+Booking (everywhere) gets all the new columns plus "cancel_until": the last moment for a full refund, or null when
+cancelling is not possible.
+
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| POST | /api/units/{id}/hold | B | – | as before | new: 403 with the reason of 10.2 |
+| POST | /api/bookings | B | {"unit_id": 9, "buyer_name": "Riya Patel", "phone": "9876543210", "co_owner_name": null, "visit_needs": [], "token_reference": "HDFC26123000012345"} | 201 Booking + "payment": Payment | as before, without the two token_amount errors · new: 400 "Enter a valid UTR / reference number (12–22 letters or digits)" · 403 with the reason of 10.2 |
+| POST | /api/bookings/{id}/cancel | B (own) | – | 200 Booking (status "cancelled") + "payment": the refund | 404 "Booking not found" · 403 "This is not your booking" · 409 "This booking is already cancelled" · 409 "Cancellation with full refund is only possible within 15 days and before the agreement" |
+
+- Paying the agreement amount also ends the free cancel, even before the agreement is registered.
+- The refund's reference_no is made by the backend: "REFUND" + date + booking id.
+- POST /api/payment-demands: new 409 "This booking is cancelled".
+- GET /api/bookings/mine: adds "payments": [Payment, ...]; an active booking is shown before a newer cancelled one.
+  summary.paid_amount = all payments (refunds count as minus) + paid demands.
+- AdminSummary.total_collected = payments without govt_charges + paid demands.
+- api.js: cancelBooking(bookingId) → POST /api/bookings/{id}/cancel. createBooking(data) sends the new body.
+
+Seed: every seeded booking has stage "plan_selected" with token, agreement and government payments.
+Arjun: home loan, HDFC Bank, 80% of the property cost, 8.5%, 20 years. Offline buyer: plan "self".
