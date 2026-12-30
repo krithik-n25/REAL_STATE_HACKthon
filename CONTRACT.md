@@ -1,0 +1,443 @@
+# CONTRACT.md – Aashray
+### "A Little help, A better Life"
+
+Aashray is an honest home-buying app built around a live 3D tower.
+Buyers see real area and true price, book a flat with no double booking,
+and pay only when the builder shows photo proof. Works in Gujarati, Hindi,
+English, with a Senior Citizen Mode.
+
+This file is the single source of truth. Never rename a field. Never change
+this file silently – tell the team first.
+
+---
+
+## 0. Global rules
+1. Field names: snake_case, exactly as written here.
+2. Errors: always {"error": "message"} with the right status.
+   Never {"detail": ...}.
+   Status codes: 400 bad input · 401 not logged in · 403 wrong role/not yours ·
+   404 not found · 409 conflict · 500 server error.
+3. URLs start with /api/, plural nouns, no trailing slash.
+4. Dates: ISO UTC strings ending in Z, e.g. "2026-12-30T11:20:00Z".
+5. Money: integers in rupees (no paise, no decimals).
+6. Booleans in JSON are true/false (SQLite stores 0/1; backend converts).
+7. Enums: only the lowercase values listed in section 2.
+8. Frontend calls the backend ONLY through src/api/api.js.
+   The backend URL comes ONLY from VITE_API_URL.
+9. Auth: header "Authorization: Bearer <token>". Token kept in
+   sessionStorage key "aashray_token" (per tab, so 2 tabs = 2 users).
+
+## 1. Ports + env
+- Backend: http://localhost:5000   Frontend: http://localhost:5173
+- CORS allows: http://localhost:5173 and http://127.0.0.1:5173
+
+client/.env
+  VITE_API_URL=http://localhost:5000
+  VITE_USE_MOCK=true
+
+server/.env   (never commit; commit server/.env.example)
+  JWT_SECRET=change-me-aashray
+  AI_API_KEY=
+  AI_MODEL=<gemini flash model name>
+
+---
+
+## 2. Enums
+| Field | Allowed values |
+|---|---|
+| users.role | buyer · site_engineer · admin |
+| units.status | available · on_hold · booked |
+| units.facing | north · south · east · west |
+| units.bhk | 1 · 2 · 3 |
+| bookings.status | confirmed · cancelled |
+| visit_needs items | wheelchair · pickup · gujarati_speaker · senior_assistance |
+| milestones.status | pending · done |
+| payment_demands.status (stored) | due · paid |
+| payment_demands.status (in JSON) | due · paid · overdue  (overdue = due AND due_date < now, computed on read) |
+| site_visits.status | scheduled · checked_in |
+| site_visits.slot | 10:00 · 12:00 · 15:00 · 17:00 (stored inside visit_at) |
+| ai language | en · hi · gu |
+| ai source | ai · fallback |
+
+---
+
+## 3. Database (SQLite, server/app/schema.sql) – all tables created in Phase 1
+
+```sql
+PRAGMA foreign_keys = ON;
+
+-- Phase 2 (login) – created in Phase 1
+CREATE TABLE users (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  name          TEXT NOT NULL,
+  email         TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role          TEXT NOT NULL CHECK (role IN ('buyer','site_engineer','admin')),
+  created_at    TEXT NOT NULL
+);
+
+-- Phase 1
+CREATE TABLE projects (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  name             TEXT NOT NULL,
+  location         TEXT NOT NULL,
+  possession_date  TEXT NOT NULL,
+  towers           TEXT NOT NULL,          -- "A,B"
+  floors_per_tower INTEGER NOT NULL CHECK (floors_per_tower > 0),
+  units_per_floor  INTEGER NOT NULL CHECK (units_per_floor > 0),
+  built_floors     INTEGER NOT NULL DEFAULT 0   -- used by ghosted floors (Phase 4 NICE)
+);
+
+-- Phase 1 (status/hold used in Phase 3)
+CREATE TABLE units (
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id          INTEGER NOT NULL REFERENCES projects(id),
+  tower               TEXT NOT NULL,
+  floor               INTEGER NOT NULL CHECK (floor >= 0),   -- 0 = ground
+  position            INTEGER NOT NULL CHECK (position BETWEEN 1 AND 4),
+  unit_no             TEXT NOT NULL,                         -- "A-G01", "A-201"
+  bhk                 INTEGER NOT NULL CHECK (bhk IN (1,2,3)),
+  carpet_area         INTEGER NOT NULL CHECK (carpet_area > 0),   -- sq ft
+  super_area          INTEGER NOT NULL CHECK (super_area >= carpet_area),
+  base_price          INTEGER NOT NULL CHECK (base_price > 0),
+  floor_rise_charge   INTEGER NOT NULL DEFAULT 0,
+  parking_charge      INTEGER NOT NULL DEFAULT 0,
+  maintenance_deposit INTEGER NOT NULL DEFAULT 0,
+  facing              TEXT NOT NULL CHECK (facing IN ('north','south','east','west')),
+  near_lift           INTEGER NOT NULL DEFAULT 0 CHECK (near_lift IN (0,1)),
+  has_ramp            INTEGER NOT NULL DEFAULT 0 CHECK (has_ramp IN (0,1)),
+  senior_friendly     INTEGER NOT NULL DEFAULT 0 CHECK (senior_friendly IN (0,1)),
+  status              TEXT NOT NULL DEFAULT 'available'
+                      CHECK (status IN ('available','on_hold','booked')),
+  hold_until          TEXT,
+  held_by             INTEGER REFERENCES users(id),
+  UNIQUE (project_id, unit_no)
+);
+
+-- Phase 3
+CREATE TABLE bookings (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  unit_id       INTEGER NOT NULL UNIQUE REFERENCES units(id),  -- THE no-double-booking rule
+  buyer_id      INTEGER NOT NULL REFERENCES users(id),
+  buyer_name    TEXT NOT NULL,
+  phone         TEXT NOT NULL,
+  co_owner_name TEXT,
+  token_amount  INTEGER NOT NULL CHECK (token_amount > 0),
+  visit_needs   TEXT NOT NULL DEFAULT '[]',     -- JSON array string
+  status        TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed','cancelled')),
+  booked_at     TEXT NOT NULL
+);
+
+-- Phase 3
+CREATE TABLE milestones (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id   INTEGER NOT NULL REFERENCES projects(id),
+  seq          INTEGER NOT NULL,
+  name         TEXT NOT NULL,
+  percent_due  INTEGER NOT NULL CHECK (percent_due BETWEEN 0 AND 100),
+  status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done')),
+  proof_url    TEXT,
+  completed_by INTEGER REFERENCES users(id),
+  completed_at TEXT
+);
+
+-- Phase 3
+CREATE TABLE payment_demands (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id   INTEGER NOT NULL REFERENCES bookings(id),
+  milestone_id INTEGER NOT NULL REFERENCES milestones(id),
+  amount       INTEGER NOT NULL CHECK (amount > 0),
+  due_date     TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'due' CHECK (status IN ('due','paid')),
+  created_at   TEXT NOT NULL,
+  paid_at      TEXT,
+  UNIQUE (booking_id, milestone_id)
+);
+
+-- Phase 4 (NICE)
+CREATE TABLE site_visits (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  buyer_id      INTEGER NOT NULL REFERENCES users(id),
+  unit_id       INTEGER REFERENCES units(id),
+  visit_at      TEXT NOT NULL,
+  visit_needs   TEXT NOT NULL DEFAULT '[]',
+  otp           TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','checked_in')),
+  checked_in_at TEXT,
+  created_at    TEXT NOT NULL
+);
+```
+
+### Seed rules (server/app/seed.py – resets everything)
+- Project 1: "Aashray Residency", "Gota, Ahmedabad", possession "2028-06-30T00:00:00Z",
+  towers "A,B", 8 floors, 4 units per floor, built_floors 5.
+- unit_no: floor 0 → "A-G01".."A-G04"; floor n → "A-n01".."A-n04".
+- Position → type: 1 = 2BHK north near_lift · 2 = 2BHK south near_lift ·
+  3 = 1BHK west · 4 = 3BHK east.
+- 1BHK: carpet 520, super 730, base 2800000, parking 150000
+  2BHK: carpet 780, super 1090, base 4500000, parking 250000
+  3BHK: carpet 1150, super 1600, base 6800000, parking 350000
+- floor_rise_charge = floor × 20000 · maintenance_deposit = 60000
+- has_ramp = 1 on floor 0 · senior_friendly = 1 if floor ≤ 2 AND near_lift = 1
+- ~10 flats booked (bookings for Arjun + an offline buyer), all others available.
+- Users (password for all: demo123 – test values only):
+  | name | email | role |
+  |---|---|---|
+  | Riya Patel | riya@aashray.in | buyer (no booking – used in live demo) |
+  | Arjun Shah | arjun@aashray.in | buyer (has 1 booking) |
+  | Ramesh Mehta | engineer@aashray.in | site_engineer |
+  | Kavita Desai | admin@aashray.in | admin |
+  (+ "Offline Buyer", offline@aashray.in, buyer, owns the other seeded bookings)
+- Milestones (project 1):
+  | seq | name | percent_due | status |
+  |---|---|---|---|
+  | 1 | Booking & agreement | 10 | done (proof photo) |
+  | 2 | Foundation complete | 15 | done (proof photo) |
+  | 3 | 5th slab complete | 15 | pending ← live demo |
+  | 4 | Top slab complete | 20 | pending |
+  | 5 | Finishing & plaster | 25 | pending |
+  | 6 | Possession | 15 | pending |
+- Arjun's booking has a paid demand for milestone 2.
+- Seed copies server/seed_photos/*.jpg into server/uploads/seed/
+  and sets proof_url to "/uploads/seed/<file>.jpg".
+
+### Price rule (ONE function: server/app/pricing.py)
+```
+agreement_value  = base_price + floor_rise_charge + parking_charge
+gst              = round(5%   × (base_price + floor_rise_charge))
+stamp_duty       = round(4.9% × agreement_value)
+registration_fee = round(1%   × agreement_value)
+total_price      = agreement_value + gst + stamp_duty + registration_fee + maintenance_deposit
+price_per_carpet_sqft = round(total_price / carpet_area)
+price_per_super_sqft  = round(total_price / super_area)
+```
+Rates live in server/app/config.py (demo values).
+
+---
+
+## 4. Data shapes (exact JSON)
+
+### Unit (list item)
+```json
+{
+  "id": 9, "project_id": 1, "tower": "A", "floor": 2, "position": 1,
+  "unit_no": "A-201", "bhk": 2, "carpet_area": 780, "super_area": 1090,
+  "facing": "north", "near_lift": true, "has_ramp": false, "senior_friendly": true,
+  "status": "available", "hold_until": null, "total_price": 5359610
+}
+```
+
+### PriceBreakdown
+```json
+{
+  "base_price": 4500000, "floor_rise_charge": 40000, "parking_charge": 250000,
+  "gst": 227000, "stamp_duty": 234710, "registration_fee": 47900,
+  "maintenance_deposit": 60000, "total_price": 5359610,
+  "price_per_carpet_sqft": 6871, "price_per_super_sqft": 4917,
+  "rates": { "gst_percent": 5, "stamp_duty_percent": 4.9, "registration_percent": 1 }
+}
+```
+
+### Project
+```json
+{
+  "id": 1, "name": "Aashray Residency", "location": "Gota, Ahmedabad",
+  "possession_date": "2028-06-30T00:00:00Z", "towers": ["A", "B"],
+  "floors_per_tower": 8, "units_per_floor": 4, "built_floors": 5
+}
+```
+
+### User
+```json
+{ "id": 1, "name": "Riya Patel", "email": "riya@aashray.in", "role": "buyer" }
+```
+
+### SearchFilters (every field optional / can be null)
+```json
+{
+  "bhk": 2, "min_price": null, "max_price": 5500000,
+  "floor_min": null, "floor_max": 2, "facing": null,
+  "senior_friendly": true, "available_only": true
+}
+```
+(min_price / max_price compare against total_price – the honest price.)
+
+### Booking
+```json
+{
+  "id": 12, "unit_id": 9, "unit_no": "A-201", "buyer_id": 1,
+  "buyer_name": "Riya Patel", "phone": "9876543210", "co_owner_name": "Meena Patel",
+  "token_amount": 200000, "visit_needs": ["wheelchair"],
+  "status": "confirmed", "booked_at": "2026-12-30T11:20:00Z"
+}
+```
+
+### Milestone
+```json
+{
+  "id": 3, "project_id": 1, "seq": 3, "name": "5th slab complete",
+  "percent_due": 15, "status": "pending", "proof_url": null, "completed_at": null
+}
+```
+
+### PaymentDemand
+```json
+{
+  "id": 4, "booking_id": 12, "milestone_id": 3, "milestone_name": "5th slab complete",
+  "amount": 803942, "due_date": "2027-01-20T00:00:00Z", "status": "due",
+  "proof_url": "/uploads/m3_1767093600.jpg",
+  "created_at": "2026-12-30T12:10:00Z", "paid_at": null
+}
+```
+amount = round(total_price × percent_due / 100).
+proof_url is a path; frontend shows it as VITE_API_URL + proof_url.
+
+### MyBooking
+```json
+{
+  "booking": { "...Booking" : "..." },
+  "unit": { "...Unit": "..." },
+  "demands": [ { "...PaymentDemand": "..." } ],
+  "summary": { "total_price": 5359610, "paid_amount": 200000, "pending_amount": 803942 }
+}
+```
+paid_amount = token_amount + sum of paid demands.
+pending_amount = sum of due + overdue demands.
+If the buyer has no booking: {"booking": null, "unit": null, "demands": [], "summary": null}
+
+### AIAnswer
+```json
+{
+  "question": "2BHK ground floor 45 lakh ni andar?",
+  "language": "gu",
+  "filters": { "...SearchFilters": "..." },
+  "unit_ids": [1, 2],
+  "count": 2,
+  "reply": "તમારા બજેટમાં 2 ફ્લેટ મળ્યા: A-G01 અને A-G02.",
+  "source": "ai"
+}
+```
+
+### SiteVisit (Phase 4 NICE)
+```json
+{
+  "id": 1, "buyer_id": 1, "buyer_name": "Riya Patel", "unit_id": 9, "unit_no": "A-201",
+  "visit_at": "2027-01-05T10:00:00Z", "visit_needs": ["senior_assistance"],
+  "otp": "4821", "status": "scheduled", "checked_in_at": null
+}
+```
+(otp is only returned to the buyer who booked it and to admin.)
+
+### AdminSummary (Phase 4 NICE)
+```json
+{
+  "total_units": 64, "available_units": 52, "on_hold_units": 1, "booked_units": 11,
+  "total_collected": 4120000, "total_pending": 1650000, "pending_proofs": 4
+}
+```
+
+---
+
+## 5. API endpoints
+
+Role: P = public · B = buyer · E = site_engineer · A = admin
+Every protected route: no/invalid token → 401 {"error": "Please log in"}
+Wrong role → 403 {"error": "You are not allowed to do this"}
+
+### Phase 1
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| GET | /api/health | P | – | 200 {"status": "ok"} | – |
+| GET | /api/projects/{project_id} | P | – | 200 Project | 404 "Project not found" |
+| GET | /api/units | P | – | 200 {"units": [Unit, ...]} (all 64, sorted by tower, floor, position) | – |
+| GET | /api/units/{unit_id} | P | – | 200 {"unit": Unit, "price_breakdown": PriceBreakdown} | 404 "Flat not found" |
+
+Before returning units, the backend frees expired holds
+(status on_hold AND hold_until < now → available, hold cleared).
+
+### Phase 2
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| POST | /api/auth/login | P | {"email": "riya@aashray.in", "password": "demo123"} | 200 {"token": "<jwt>", "user": User} | 400 "Email and password are required" · 401 "Wrong email or password" |
+| GET | /api/auth/me | B/E/A | – | 200 {"user": User} | 401 "Please log in" |
+| POST | /api/units/search | P | SearchFilters | 200 {"unit_ids": [9, 10], "count": 2} | 400 "bhk must be 1, 2 or 3" · 400 "facing must be north, south, east or west" · 400 "max_price must be more than min_price" |
+
+JWT payload: {"user_id": 1, "role": "buyer", "exp": now + 8 hours}, HS256, JWT_SECRET.
+
+### Phase 3
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| POST | /api/units/{unit_id}/hold | B | – | 200 {"unit_id": 9, "status": "on_hold", "hold_until": "2026-12-30T11:35:00Z"} (same buyer again → same hold returned) | 404 "Flat not found" · 409 "This flat is already booked" · 409 "This flat is on hold by another buyer. Try again in a few minutes" |
+| DELETE | /api/units/{unit_id}/hold | B | – | 200 {"unit_id": 9, "status": "available", "hold_until": null} | 404 "Flat not found" · 403 "You do not hold this flat" |
+| POST | /api/bookings | B | {"unit_id": 9, "buyer_name": "Riya Patel", "phone": "9876543210", "co_owner_name": "Meena Patel", "token_amount": 200000, "visit_needs": ["wheelchair"]} | 201 Booking | 400 "buyer_name is required" · 400 "phone must be 10 digits" · 400 "token_amount must be more than 0" · 400 "Token amount cannot be more than 10% of the flat price (RERA rule)" · 400 "Your hold has expired. Please hold the flat again" · 403 "Hold this flat first" · 404 "Flat not found" · 409 "This flat is already booked" |
+| GET | /api/bookings/mine | B | – | 200 MyBooking (latest booking of this buyer) | – |
+| GET | /api/bookings | A | – | 200 {"bookings": [Booking, ...]} newest first | – |
+| GET | /api/milestones | P | – | 200 {"milestones": [Milestone, ...]} sorted by seq | – |
+| POST | /api/milestones/{milestone_id}/proof | E | multipart form, field "photo" (jpg/png) | 200 Milestone (status "done", proof_url set) | 400 "Photo proof is required" · 400 "Only JPG or PNG photos are allowed" · 404 "Milestone not found" · 409 "This milestone is already done" |
+| POST | /api/payment-demands | A | {"booking_id": 12, "milestone_id": 3, "due_date": "2027-01-20T00:00:00Z"} | 201 PaymentDemand | 400 "due_date is required" · 400 "Cannot raise a demand: this milestone has no photo proof yet" · 404 "Booking not found" · 404 "Milestone not found" · 409 "A demand for this milestone already exists for this booking" |
+| PATCH | /api/payment-demands/{demand_id}/pay | B | – | 200 PaymentDemand (status "paid", paid_at set) | 403 "This is not your payment" · 404 "Payment demand not found" · 409 "This demand is already paid" |
+
+Booking logic (must explain to judges):
+BEGIN IMMEDIATE transaction → check hold belongs to this buyer and is not expired →
+INSERT booking (UNIQUE unit_id) → UPDATE unit status = 'booked', clear hold → COMMIT.
+If the INSERT fails because of UNIQUE → rollback → 409 "This flat is already booked".
+
+### Phase 4
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| POST | /api/ai/ask | P | {"question": "2BHK ground floor 45 lakh ni andar?"} | 200 AIAnswer | 400 "question is required" · 400 "question is too long (max 300 characters)" |
+| POST | /api/site-visits (NICE) | B | {"unit_id": 9, "visit_at": "2027-01-05T10:00:00Z", "visit_needs": ["senior_assistance"]} | 201 SiteVisit (4-digit otp) | 400 "visit_at must be in the future" · 400 "slot must be 10:00, 12:00, 15:00 or 17:00" · 404 "Flat not found" |
+| GET | /api/site-visits (NICE) | B/A | – | 200 {"site_visits": [SiteVisit, ...]} (buyer: own only, admin: all) | – |
+| POST | /api/site-visits/{visit_id}/check-in (NICE) | A | {"otp": "4821"} | 200 SiteVisit (status "checked_in") | 400 "Wrong OTP" · 404 "Visit not found" · 409 "This visit is already checked in" |
+| GET | /api/admin/summary (NICE) | A | – | 200 AdminSummary | – |
+
+AI logic: (1) LLM → strict SearchFilters JSON + language (timeout 8 s)
+(2) validate JSON → run the SAME search function as /api/units/search
+(3) LLM writes a 1–2 line reply in that language using ONLY the returned unit_no + total_price.
+If no key / timeout / bad JSON → rule-based parser (bhk, "lakh", "ground", "senior", facing words),
+source = "fallback". AI never returns 500 and never invents flats.
+
+---
+
+## 6. api.js functions (client/src/api/api.js – full file built in F1)
+Mock mode: VITE_USE_MOCK=true → return mockData after a 300 ms delay.
+Real mode: fetch VITE_API_URL + path, add Bearer token if present,
+on non-2xx throw new Error(body.error).
+
+| Function | Input | Output | Endpoint | Phase |
+|---|---|---|---|---|
+| getHealth() | – | {status} | GET /api/health | 1 |
+| getProject(projectId) | number | Project | GET /api/projects/{id} | 1 |
+| getUnits() | – | Unit[] (returns data.units) | GET /api/units | 1 |
+| getUnit(unitId) | number | {unit, price_breakdown} | GET /api/units/{id} | 1 |
+| login(email, password) | strings | {token, user} (also saves token to sessionStorage) | POST /api/auth/login | 2 |
+| logout() | – | void (removes token, no API call) | – | 2 |
+| getMe() | – | User (returns data.user) | GET /api/auth/me | 2 |
+| searchUnits(filters) | SearchFilters | {unit_ids, count} | POST /api/units/search | 2 |
+| holdUnit(unitId) | number | {unit_id, status, hold_until} | POST /api/units/{id}/hold | 3 |
+| releaseHold(unitId) | number | {unit_id, status, hold_until} | DELETE /api/units/{id}/hold | 3 |
+| createBooking(data) | booking body | Booking | POST /api/bookings | 3 |
+| getMyBooking() | – | MyBooking | GET /api/bookings/mine | 3 |
+| getAllBookings() | – | Booking[] (returns data.bookings) | GET /api/bookings | 3 |
+| getMilestones() | – | Milestone[] (returns data.milestones) | GET /api/milestones | 3 |
+| uploadMilestoneProof(milestoneId, file) | number, File | Milestone (FormData, field "photo") | POST /api/milestones/{id}/proof | 3 |
+| createPaymentDemand(data) | {booking_id, milestone_id, due_date} | PaymentDemand | POST /api/payment-demands | 3 |
+| payDemand(demandId) | number | PaymentDemand | PATCH /api/payment-demands/{id}/pay | 3 |
+| askAI(question) | string | AIAnswer | POST /api/ai/ask | 4 |
+| createSiteVisit(data) | visit body | SiteVisit | POST /api/site-visits | 4 NICE |
+| getSiteVisits() | – | SiteVisit[] (returns data.site_visits) | GET /api/site-visits | 4 NICE |
+| checkInVisit(visitId, otp) | number, string | SiteVisit | POST /api/site-visits/{id}/check-in | 4 NICE |
+| getAdminSummary() | – | AdminSummary | GET /api/admin/summary | 4 NICE |
+| fileUrl(path) | string | full URL (VITE_API_URL + path) | helper | 1 |
+
+Live 3D: TowerPage calls getUnits() every 4 seconds (polling) so colours update in all tabs.
+
+---
+
+## 7. Shared file owners
+| File | Owner |
+|---|---|
+| CONTRACT.md, README.md, .gitignore | Backend person |
+| client/src/api/api.js, client/src/api/mockData.js | Frontend person |
+| client/src/styles/theme.css | Frontend person |
+| server/app/schema.sql, server/app/main.py, server/app/pricing.py | Backend person |
