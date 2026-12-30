@@ -1,0 +1,151 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { AnimatePresence } from 'framer-motion';
+import { X, ArrowUpDown, Accessibility, HeartHandshake, ArrowUpRight, Box, Compass } from 'lucide-react';
+import { getUnit } from '../api/api.js';
+import { capitalize, floorLabel, STATUS_LABEL } from '../utils/format.js';
+import PriceBreakdown from './PriceBreakdown.jsx';
+import FloorPlan2D from './flat/FloorPlan2D.jsx';
+import FlatInterior3D from './flat/FlatInterior3D.jsx';
+
+// The Honest Flat Card. Fetches GET /api/units/{id} whenever the selected flat
+// (or its live status from polling) changes.
+export default function FlatPanel({ unitId, liveStatus, onClose }) {
+  const navigate = useNavigate();
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [showInterior, setShowInterior] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading((prev) => prev || !data || data.unit.id !== unitId);
+    setError('');
+    getUnit(unitId)
+      .then((d) => { if (!cancelled) setData(d); })
+      .catch((e) => { if (!cancelled) setError(e.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unitId, liveStatus, reload]);
+
+  const closeInterior = useCallback(() => setShowInterior(false), []);
+
+  const unit = data && data.unit.id === unitId ? data.unit : null;
+  const breakdown = unit ? data.price_breakdown : null;
+  const usablePct = unit ? Math.round((unit.carpet_area / unit.super_area) * 100) : 0;
+
+  return (
+    <div className="flat-panel">
+      <div className="flat-panel-head">
+        <p className="eyebrow">Honest flat card</p>
+        <button type="button" className="icon-btn glass-circle" onClick={onClose} aria-label="Close flat details">
+          <X size={18} />
+        </button>
+      </div>
+
+      {loading && !unit && (
+        <div className="center-state">
+          <div className="spinner" />
+          <p className="muted">Loading flat…</p>
+        </div>
+      )}
+
+      {error && !unit && (
+        <div className="error-box">
+          <p>{error}</p>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setReload((n) => n + 1)}>Try again</button>
+        </div>
+      )}
+
+      {unit && (
+        <div className="flat-panel-body">
+          <header className="flat-header">
+            <div>
+              <h2 className="flat-unit-no">{unit.unit_no}</h2>
+              <p className="flat-sub">
+                {unit.bhk} BHK · {floorLabel(unit.floor)} · {capitalize(unit.facing)} facing
+              </p>
+            </div>
+            <span className={`chip chip--${unit.status}`}>
+              <span className={`dot dot--${unit.status}`} /> {STATUS_LABEL[unit.status]}
+            </span>
+          </header>
+
+          {(unit.near_lift || unit.has_ramp || unit.senior_friendly) && (
+            <div className="badge-row">
+              {unit.near_lift && <span className="badge"><ArrowUpDown size={14} /> Near lift</span>}
+              {unit.has_ramp && <span className="badge"><Accessibility size={14} /> Ramp access</span>}
+              {unit.senior_friendly && <span className="badge"><HeartHandshake size={14} /> Senior friendly</span>}
+            </div>
+          )}
+
+          {/* Floor plan preview → opens the 3D walk-in view */}
+          <section className="panel-section">
+            <h3 className="section-title-sm">Floor <em>plan</em></h3>
+            <button type="button" className="plan-preview" onClick={() => setShowInterior(true)} aria-label="Open the 3D walk-in view">
+              <FloorPlan2D bhk={unit.bhk} facing={unit.facing} compact />
+              <span className="plan-preview-cta glass-pill">
+                <Box size={15} /> Walk inside in 3D <ArrowUpRight size={14} />
+              </span>
+            </button>
+            <p className="muted small plan-facing"><Compass size={13} /> Balcony faces {unit.facing}</p>
+          </section>
+
+          {/* Real area */}
+          <section className="panel-section">
+            <h3 className="section-title-sm">Real <em>area</em></h3>
+            <div className="area-bars">
+              <div className="area-bar-row">
+                <span className="area-bar-label">Carpet (usable)</span>
+                <div className="area-bar"><div className="area-bar-fill is-real" style={{ width: `${usablePct}%` }} /></div>
+                <span className="area-bar-value">{unit.carpet_area} sq ft</span>
+              </div>
+              <div className="area-bar-row">
+                <span className="area-bar-label">Super (advertised)</span>
+                <div className="area-bar"><div className="area-bar-fill" style={{ width: '100%' }} /></div>
+                <span className="area-bar-value">{unit.super_area} sq ft</span>
+              </div>
+            </div>
+            <p className="area-note">You actually get <strong>{usablePct}%</strong> usable area</p>
+          </section>
+
+          {/* Price */}
+          <section className="panel-section">
+            <h3 className="section-title-sm">True <em>price</em></h3>
+            <PriceBreakdown breakdown={breakdown} />
+          </section>
+
+          {/* Phase 2: Read aloud button */}
+          <div className="panel-extra" />
+
+          <div className="flat-panel-cta">
+            {unit.status === 'available' ? (
+              <button type="button" className="btn btn-primary btn-block" onClick={() => navigate(`/book/${unit.id}`)}>
+                Book this flat <ArrowUpRight size={18} />
+              </button>
+            ) : (
+              <button type="button" className="btn btn-block" disabled>
+                Not available
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <AnimatePresence>
+        {showInterior && unit && (
+          <FlatInterior3D
+            bhk={unit.bhk}
+            facing={unit.facing}
+            title={`${unit.unit_no} · ${unit.bhk} BHK`}
+            subtitle={`${floorLabel(unit.floor)} · ${capitalize(unit.facing)} facing · ${unit.carpet_area} sq ft carpet`}
+            carpetArea={unit.carpet_area}
+            onClose={closeInterior}
+          />
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

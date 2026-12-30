@@ -1,0 +1,616 @@
+// In-memory mock backend. Mirrors server seed + price rule + error texts from CONTRACT.md.
+// Every function returns the EXACT contract shape, or throws new Error("<contract error text>").
+// All mutable state lives in module-level variables, so the UI updates during a session.
+
+const HOLD_MINUTES = 15;
+const RATES = { gst_percent: 5, stamp_duty_percent: 4.9, registration_percent: 1 };
+const PROOF_PHOTO = 'https://images.unsplash.com/photo-1541888946425-d81bb19240f5?w=800';
+
+// ---------- helpers ----------
+function nowIso(date = new Date()) {
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+function isPast(iso) {
+  return iso && new Date(iso).getTime() < Date.now();
+}
+// Python's round() uses banker's rounding – copy it so mock prices match the backend exactly.
+function pyRound(x) {
+  const r = Math.round(x);
+  if (Math.abs(x % 1) === 0.5 && r % 2 !== 0) return r - 1;
+  return r;
+}
+function fail(message) {
+  throw new Error(message);
+}
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+// ---------- project ----------
+const project = {
+  id: 1,
+  name: 'Aashray Residency',
+  location: 'Gota, Ahmedabad',
+  possession_date: '2028-06-30T00:00:00Z',
+  towers: ['A', 'B'],
+  floors_per_tower: 8,
+  units_per_floor: 4,
+  built_floors: 5,
+};
+
+// ---------- units ----------
+const TYPES = {
+  1: { bhk: 2, facing: 'north', near_lift: true },
+  2: { bhk: 2, facing: 'south', near_lift: true },
+  3: { bhk: 1, facing: 'west', near_lift: false },
+  4: { bhk: 3, facing: 'east', near_lift: false },
+};
+const SIZES = {
+  1: { carpet_area: 520, super_area: 730, base_price: 2800000, parking_charge: 150000 },
+  2: { carpet_area: 780, super_area: 1090, base_price: 4500000, parking_charge: 250000 },
+  3: { carpet_area: 1150, super_area: 1600, base_price: 6800000, parking_charge: 350000 },
+};
+const BOOKED_UNIT_NOS = ['A-G04', 'A-103', 'A-302', 'A-404', 'A-501', 'A-703', 'B-G02', 'B-204', 'B-401', 'B-603'];
+
+export function priceBreakdown(u) {
+  const agreement = u.base_price + u.floor_rise_charge + u.parking_charge;
+  const gst = pyRound((RATES.gst_percent / 100) * (u.base_price + u.floor_rise_charge));
+  const stamp_duty = pyRound((agreement * RATES.stamp_duty_percent) / 100);
+  const registration_fee = pyRound((agreement * RATES.registration_percent) / 100);
+  const total_price = agreement + gst + stamp_duty + registration_fee + u.maintenance_deposit;
+  return {
+    base_price: u.base_price,
+    floor_rise_charge: u.floor_rise_charge,
+    parking_charge: u.parking_charge,
+    gst,
+    stamp_duty,
+    registration_fee,
+    maintenance_deposit: u.maintenance_deposit,
+    total_price,
+    price_per_carpet_sqft: pyRound(total_price / u.carpet_area),
+    price_per_super_sqft: pyRound(total_price / u.super_area),
+    rates: { ...RATES },
+  };
+}
+
+// Internal rows (like DB rows: include price parts + held_by).
+const units = [];
+(function seedUnits() {
+  let id = 1;
+  for (const tower of project.towers) {
+    for (let floor = 0; floor < project.floors_per_tower; floor++) {
+      for (let position = 1; position <= project.units_per_floor; position++) {
+        const t = TYPES[position];
+        const s = SIZES[t.bhk];
+        const unit_no = `${tower}-${floor === 0 ? 'G' : floor}0${position}`;
+        units.push({
+          id: id++,
+          project_id: 1,
+          tower,
+          floor,
+          position,
+          unit_no,
+          bhk: t.bhk,
+          carpet_area: s.carpet_area,
+          super_area: s.super_area,
+          base_price: s.base_price,
+          floor_rise_charge: floor * 20000,
+          parking_charge: s.parking_charge,
+          maintenance_deposit: 60000,
+          facing: t.facing,
+          near_lift: t.near_lift,
+          has_ramp: floor === 0,
+          senior_friendly: floor <= 2 && t.near_lift,
+          status: BOOKED_UNIT_NOS.includes(unit_no) ? 'booked' : 'available',
+          hold_until: null,
+          held_by: null,
+        });
+      }
+    }
+  }
+})();
+
+function unitJson(u) {
+  return {
+    id: u.id,
+    project_id: u.project_id,
+    tower: u.tower,
+    floor: u.floor,
+    position: u.position,
+    unit_no: u.unit_no,
+    bhk: u.bhk,
+    carpet_area: u.carpet_area,
+    super_area: u.super_area,
+    facing: u.facing,
+    near_lift: u.near_lift,
+    has_ramp: u.has_ramp,
+    senior_friendly: u.senior_friendly,
+    status: u.status,
+    hold_until: u.hold_until,
+    total_price: priceBreakdown(u).total_price,
+  };
+}
+
+function freeExpiredHolds() {
+  for (const u of units) {
+    if (u.status === 'on_hold' && isPast(u.hold_until)) {
+      u.status = 'available';
+      u.hold_until = null;
+      u.held_by = null;
+    }
+  }
+}
+function findUnit(unitId) {
+  return units.find((u) => u.id === Number(unitId));
+}
+
+// ---------- users ----------
+const users = [
+  { id: 1, name: 'Riya Patel', email: 'riya@aashray.in', role: 'buyer' },
+  { id: 2, name: 'Arjun Shah', email: 'arjun@aashray.in', role: 'buyer' },
+  { id: 3, name: 'Ramesh Mehta', email: 'engineer@aashray.in', role: 'site_engineer' },
+  { id: 4, name: 'Kavita Desai', email: 'admin@aashray.in', role: 'admin' },
+  { id: 5, name: 'Offline Buyer', email: 'offline@aashray.in', role: 'buyer' },
+];
+const DEMO_PASSWORD = 'demo123'; // test value only (same as backend seed)
+
+function userFromToken(token) {
+  const m = /^mock-(\d+)$/.exec(token || '');
+  return m ? users.find((u) => u.id === Number(m[1])) : undefined;
+}
+function requireRole(token, roles) {
+  const user = userFromToken(token);
+  if (!user) fail('Please log in');
+  if (!roles.includes(user.role)) fail('You are not allowed to do this');
+  return user;
+}
+
+// ---------- milestones ----------
+const milestones = [
+  { id: 1, project_id: 1, seq: 1, name: 'Booking & agreement', percent_due: 10, status: 'done', proof_url: PROOF_PHOTO, completed_by: 3, completed_at: '2026-06-15T10:00:00Z' },
+  { id: 2, project_id: 1, seq: 2, name: 'Foundation complete', percent_due: 15, status: 'done', proof_url: PROOF_PHOTO, completed_by: 3, completed_at: '2026-10-20T10:00:00Z' },
+  { id: 3, project_id: 1, seq: 3, name: '5th slab complete', percent_due: 15, status: 'pending', proof_url: null, completed_by: null, completed_at: null },
+  { id: 4, project_id: 1, seq: 4, name: 'Top slab complete', percent_due: 20, status: 'pending', proof_url: null, completed_by: null, completed_at: null },
+  { id: 5, project_id: 1, seq: 5, name: 'Finishing & plaster', percent_due: 25, status: 'pending', proof_url: null, completed_by: null, completed_at: null },
+  { id: 6, project_id: 1, seq: 6, name: 'Possession', percent_due: 15, status: 'pending', proof_url: null, completed_by: null, completed_at: null },
+];
+function milestoneJson(m) {
+  return {
+    id: m.id,
+    project_id: m.project_id,
+    seq: m.seq,
+    name: m.name,
+    percent_due: m.percent_due,
+    status: m.status,
+    proof_url: m.proof_url,
+    completed_at: m.completed_at,
+  };
+}
+
+// ---------- bookings + payment demands ----------
+const bookings = [];
+const demands = [];
+
+(function seedBookings() {
+  let id = 1;
+  for (const unit_no of BOOKED_UNIT_NOS) {
+    const u = units.find((x) => x.unit_no === unit_no);
+    const isArjun = unit_no === 'A-302';
+    bookings.push({
+      id: id++,
+      unit_id: u.id,
+      buyer_id: isArjun ? 2 : 5,
+      buyer_name: isArjun ? 'Arjun Shah' : 'Offline Buyer',
+      phone: isArjun ? '9824012345' : '9900000000',
+      co_owner_name: null,
+      token_amount: 200000,
+      visit_needs: [],
+      status: 'confirmed',
+      booked_at: '2026-06-10T09:30:00Z',
+    });
+  }
+  const arjun = bookings.find((b) => b.buyer_id === 2);
+  const unit = findUnit(arjun.unit_id);
+  demands.push({
+    id: 1,
+    booking_id: arjun.id,
+    milestone_id: 2,
+    amount: pyRound((priceBreakdown(unit).total_price * 15) / 100),
+    due_date: '2026-11-20T00:00:00Z',
+    status: 'paid',
+    created_at: '2026-10-21T10:00:00Z',
+    paid_at: '2026-11-05T12:00:00Z',
+  });
+})();
+
+function bookingJson(b) {
+  return {
+    id: b.id,
+    unit_id: b.unit_id,
+    unit_no: findUnit(b.unit_id).unit_no,
+    buyer_id: b.buyer_id,
+    buyer_name: b.buyer_name,
+    phone: b.phone,
+    co_owner_name: b.co_owner_name,
+    token_amount: b.token_amount,
+    visit_needs: [...b.visit_needs],
+    status: b.status,
+    booked_at: b.booked_at,
+  };
+}
+function demandStatus(d) {
+  if (d.status === 'due' && isPast(d.due_date)) return 'overdue';
+  return d.status;
+}
+function demandJson(d) {
+  const m = milestones.find((x) => x.id === d.milestone_id);
+  return {
+    id: d.id,
+    booking_id: d.booking_id,
+    milestone_id: d.milestone_id,
+    milestone_name: m.name,
+    amount: d.amount,
+    due_date: d.due_date,
+    status: demandStatus(d),
+    proof_url: m.proof_url,
+    created_at: d.created_at,
+    paid_at: d.paid_at,
+  };
+}
+
+// ---------- site visits ----------
+const siteVisits = [];
+const SLOTS = ['10:00', '12:00', '15:00', '17:00'];
+
+function visitJson(v) {
+  const buyer = users.find((u) => u.id === v.buyer_id);
+  const unit = v.unit_id ? findUnit(v.unit_id) : null;
+  return {
+    id: v.id,
+    buyer_id: v.buyer_id,
+    buyer_name: buyer ? buyer.name : '',
+    unit_id: v.unit_id,
+    unit_no: unit ? unit.unit_no : null,
+    visit_at: v.visit_at,
+    visit_needs: [...v.visit_needs],
+    otp: v.otp,
+    status: v.status,
+    checked_in_at: v.checked_in_at,
+  };
+}
+
+// ======================= Phase 1 =======================
+export function getProject(projectId) {
+  if (Number(projectId) !== project.id) fail('Project not found');
+  return clone(project);
+}
+
+export function getUnits() {
+  freeExpiredHolds();
+  return units.map(unitJson);
+}
+
+export function getUnit(unitId) {
+  freeExpiredHolds();
+  const u = findUnit(unitId);
+  if (!u) fail('Flat not found');
+  return { unit: unitJson(u), price_breakdown: priceBreakdown(u) };
+}
+
+// ======================= Phase 2 =======================
+export function login(email, password) {
+  if (!email || !password) fail('Email and password are required');
+  const user = users.find((u) => u.email === String(email).trim().toLowerCase());
+  if (!user || password !== DEMO_PASSWORD) fail('Wrong email or password');
+  return { token: `mock-${user.id}`, user: { ...user } };
+}
+
+export function getMe(token) {
+  const user = userFromToken(token);
+  if (!user) fail('Please log in');
+  return { ...user };
+}
+
+function runSearch(filters = {}) {
+  const f = filters || {};
+  const has = (k) => f[k] !== null && f[k] !== undefined && f[k] !== '';
+  if (has('bhk') && ![1, 2, 3].includes(Number(f.bhk))) fail('bhk must be 1, 2 or 3');
+  if (has('facing') && !['north', 'south', 'east', 'west'].includes(f.facing)) {
+    fail('facing must be north, south, east or west');
+  }
+  if (has('min_price') && has('max_price') && Number(f.max_price) <= Number(f.min_price)) {
+    fail('max_price must be more than min_price');
+  }
+  freeExpiredHolds();
+  const ids = units
+    .filter((u) => {
+      const total = priceBreakdown(u).total_price;
+      if (has('bhk') && u.bhk !== Number(f.bhk)) return false;
+      if (has('min_price') && total < Number(f.min_price)) return false;
+      if (has('max_price') && total > Number(f.max_price)) return false;
+      if (has('floor_min') && u.floor < Number(f.floor_min)) return false;
+      if (has('floor_max') && u.floor > Number(f.floor_max)) return false;
+      if (has('facing') && u.facing !== f.facing) return false;
+      if (f.senior_friendly === true && !u.senior_friendly) return false;
+      if (f.available_only === true && u.status !== 'available') return false;
+      return true;
+    })
+    .map((u) => u.id);
+  return { unit_ids: ids, count: ids.length };
+}
+
+export function searchUnits(filters) {
+  return runSearch(filters);
+}
+
+// ======================= Phase 3 =======================
+export function holdUnit(token, unitId) {
+  const user = requireRole(token, ['buyer']);
+  freeExpiredHolds();
+  const u = findUnit(unitId);
+  if (!u) fail('Flat not found');
+  if (u.status === 'booked') fail('This flat is already booked');
+  if (u.status === 'on_hold') {
+    if (u.held_by !== user.id) fail('This flat is on hold by another buyer. Try again in a few minutes');
+    return { unit_id: u.id, status: u.status, hold_until: u.hold_until };
+  }
+  u.status = 'on_hold';
+  u.held_by = user.id;
+  u.hold_until = nowIso(new Date(Date.now() + HOLD_MINUTES * 60 * 1000));
+  return { unit_id: u.id, status: u.status, hold_until: u.hold_until };
+}
+
+export function releaseHold(token, unitId) {
+  const user = requireRole(token, ['buyer']);
+  freeExpiredHolds();
+  const u = findUnit(unitId);
+  if (!u) fail('Flat not found');
+  if (u.status !== 'on_hold' || u.held_by !== user.id) fail('You do not hold this flat');
+  u.status = 'available';
+  u.held_by = null;
+  u.hold_until = null;
+  return { unit_id: u.id, status: u.status, hold_until: null };
+}
+
+export function createBooking(token, data = {}) {
+  const user = requireRole(token, ['buyer']);
+  const buyer_name = (data.buyer_name || '').trim();
+  const phone = String(data.phone || '').trim();
+  const token_amount = Number(data.token_amount);
+  if (!buyer_name) fail('buyer_name is required');
+  if (!/^\d{10}$/.test(phone)) fail('phone must be 10 digits');
+  if (!Number.isFinite(token_amount) || token_amount <= 0) fail('token_amount must be more than 0');
+
+  const u = findUnit(data.unit_id);
+  if (!u) fail('Flat not found');
+  if (u.status === 'booked') fail('This flat is already booked');
+  // Check hold ownership BEFORE freeing expired holds, so an expired own hold gets the right message.
+  if (u.status !== 'on_hold' || u.held_by !== user.id) fail('Hold this flat first');
+  if (isPast(u.hold_until)) {
+    freeExpiredHolds();
+    fail('Your hold has expired. Please hold the flat again');
+  }
+  const total = priceBreakdown(u).total_price;
+  if (token_amount > total * 0.1) fail('Token amount cannot be more than 10% of the flat price (RERA rule)');
+  if (bookings.some((b) => b.unit_id === u.id)) fail('This flat is already booked'); // UNIQUE(unit_id)
+
+  const booking = {
+    id: Math.max(0, ...bookings.map((b) => b.id)) + 1,
+    unit_id: u.id,
+    buyer_id: user.id,
+    buyer_name,
+    phone,
+    co_owner_name: (data.co_owner_name || '').trim() || null,
+    token_amount: Math.round(token_amount),
+    visit_needs: Array.isArray(data.visit_needs) ? [...data.visit_needs] : [],
+    status: 'confirmed',
+    booked_at: nowIso(),
+  };
+  bookings.push(booking);
+  u.status = 'booked';
+  u.held_by = null;
+  u.hold_until = null;
+  return bookingJson(booking);
+}
+
+export function getMyBooking(token) {
+  const user = requireRole(token, ['buyer']);
+  const mine = bookings.filter((b) => b.buyer_id === user.id);
+  if (mine.length === 0) return { booking: null, unit: null, demands: [], summary: null };
+  const b = mine.reduce((a, c) => (c.booked_at > a.booked_at || (c.booked_at === a.booked_at && c.id > a.id) ? c : a));
+  const u = findUnit(b.unit_id);
+  const ds = demands.filter((d) => d.booking_id === b.id).map(demandJson);
+  const paidDemands = ds.filter((d) => d.status === 'paid').reduce((s, d) => s + d.amount, 0);
+  const pending = ds.filter((d) => d.status === 'due' || d.status === 'overdue').reduce((s, d) => s + d.amount, 0);
+  return {
+    booking: bookingJson(b),
+    unit: unitJson(u),
+    demands: ds,
+    summary: {
+      total_price: priceBreakdown(u).total_price,
+      paid_amount: b.token_amount + paidDemands,
+      pending_amount: pending,
+    },
+  };
+}
+
+export function getAllBookings() {
+  return [...bookings]
+    .sort((a, b) => (a.booked_at < b.booked_at ? 1 : a.booked_at > b.booked_at ? -1 : b.id - a.id))
+    .map(bookingJson);
+}
+
+export function getMilestones() {
+  return [...milestones].sort((a, b) => a.seq - b.seq).map(milestoneJson);
+}
+
+export function uploadMilestoneProof(milestoneId, file) {
+  const m = milestones.find((x) => x.id === Number(milestoneId));
+  if (!m) fail('Milestone not found');
+  if (!file) fail('Photo proof is required');
+  const okType = ['image/jpeg', 'image/png'].includes(file.type) || /\.(jpe?g|png)$/i.test(file.name || '');
+  if (!okType) fail('Only JPG or PNG photos are allowed');
+  if (m.status === 'done') fail('This milestone is already done');
+  m.status = 'done';
+  m.proof_url = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(file) : PROOF_PHOTO;
+  m.completed_by = 3;
+  m.completed_at = nowIso();
+  return milestoneJson(m);
+}
+
+export function createPaymentDemand(data = {}) {
+  if (!data.due_date) fail('due_date is required');
+  const b = bookings.find((x) => x.id === Number(data.booking_id));
+  if (!b) fail('Booking not found');
+  const m = milestones.find((x) => x.id === Number(data.milestone_id));
+  if (!m) fail('Milestone not found');
+  if (m.status !== 'done' || !m.proof_url) fail('Cannot raise a demand: this milestone has no photo proof yet');
+  if (demands.some((d) => d.booking_id === b.id && d.milestone_id === m.id)) {
+    fail('A demand for this milestone already exists for this booking');
+  }
+  const total = priceBreakdown(findUnit(b.unit_id)).total_price;
+  const d = {
+    id: Math.max(0, ...demands.map((x) => x.id)) + 1,
+    booking_id: b.id,
+    milestone_id: m.id,
+    amount: pyRound((total * m.percent_due) / 100),
+    due_date: data.due_date,
+    status: 'due',
+    created_at: nowIso(),
+    paid_at: null,
+  };
+  demands.push(d);
+  return demandJson(d);
+}
+
+export function payDemand(token, demandId) {
+  const user = requireRole(token, ['buyer']);
+  const d = demands.find((x) => x.id === Number(demandId));
+  if (!d) fail('Payment demand not found');
+  const b = bookings.find((x) => x.id === d.booking_id);
+  if (!b || b.buyer_id !== user.id) fail('This is not your payment');
+  if (d.status === 'paid') fail('This demand is already paid');
+  d.status = 'paid';
+  d.paid_at = nowIso();
+  return demandJson(d);
+}
+
+// ======================= Phase 4 =======================
+const GU_WORDS = /\b(ni andar|nu|che|chhe|joie|joiye|maa|kem|ketla|ghar|saru)\b/i;
+const HI_WORDS = /\b(ke andar|ka|chahiye|mein|kitne|kitna|wala|wali|hai|dikhao)\b/i;
+
+function detectLanguage(q) {
+  if (/[\u0A80-\u0AFF]/.test(q)) return 'gu';
+  if (/[\u0900-\u097F]/.test(q)) return 'hi';
+  if (GU_WORDS.test(q)) return 'gu';
+  if (HI_WORDS.test(q)) return 'hi';
+  return 'en';
+}
+
+function parseQuestion(q) {
+  const filters = {
+    bhk: null, min_price: null, max_price: null, floor_min: null, floor_max: null,
+    facing: null, senior_friendly: null, available_only: true,
+  };
+  const bhk = /([123])\s*-?\s*bhk/i.exec(q);
+  if (bhk) filters.bhk = Number(bhk[1]);
+
+  const money = /(\d+(?:\.\d+)?)\s*(lakh|lakhs|lac|lacs|l\b|લાખ|लाख|crore|cr\b|કરોડ|करोड़)/i.exec(q);
+  if (money) {
+    const n = Number(money[1]);
+    const isCrore = /crore|cr|કરોડ|करोड़/i.test(money[2]);
+    const amount = Math.round(n * (isCrore ? 10000000 : 100000));
+    if (/\b(above|over|more than|upar|thi vadhu|se zyada)\b/i.test(q)) filters.min_price = amount;
+    else filters.max_price = amount;
+  }
+
+  if (/ground|\bG\b|ગ્રાઉન્ડ|ग्राउंड/i.test(q)) {
+    filters.floor_min = 0;
+    filters.floor_max = 0;
+  }
+  if (/senior|elder|old age|વડીલ|बुजुर्ग/i.test(q)) filters.senior_friendly = true;
+  const facing = /\b(north|south|east|west)\b/i.exec(q);
+  if (facing) filters.facing = facing[1].toLowerCase();
+  return filters;
+}
+
+function aiReply(language, found) {
+  const list = found.slice(0, 5).map((u) => `${u.unit_no} (₹${u.total_price.toLocaleString('en-IN')})`).join(', ');
+  const more = found.length > 5 ? ` +${found.length - 5}` : '';
+  if (found.length === 0) {
+    return {
+      en: 'Sorry, no flats match that right now. Try a higher budget or another floor.',
+      hi: 'माफ़ कीजिए, अभी कोई फ्लैट नहीं मिला। बजट या फ्लोर बदलकर देखें।',
+      gu: 'માફ કરશો, હમણાં કોઈ ફ્લેટ મળ્યો નથી. બજેટ અથવા ફ્લોર બદલી જુઓ.',
+    }[language];
+  }
+  return {
+    en: `Found ${found.length} flat${found.length > 1 ? 's' : ''} for you: ${list}${more}.`,
+    hi: `आपके लिए ${found.length} फ्लैट मिले: ${list}${more}.`,
+    gu: `તમારા બજેટમાં ${found.length} ફ્લેટ મળ્યા: ${list}${more}.`,
+  }[language];
+}
+
+export function askAI(question) {
+  const q = (question || '').trim();
+  if (!q) fail('question is required');
+  if (q.length > 300) fail('question is too long (max 300 characters)');
+  const language = detectLanguage(q);
+  const filters = parseQuestion(q);
+  const { unit_ids, count } = runSearch(filters);
+  const found = unit_ids.map((id) => unitJson(findUnit(id)));
+  return { question: q, language, filters, unit_ids, count, reply: aiReply(language, found), source: 'fallback' };
+}
+
+export function createSiteVisit(token, data = {}) {
+  const user = requireRole(token, ['buyer']);
+  if (data.unit_id !== null && data.unit_id !== undefined && !findUnit(data.unit_id)) fail('Flat not found');
+  const at = new Date(data.visit_at);
+  if (!data.visit_at || Number.isNaN(at.getTime()) || at.getTime() <= Date.now()) fail('visit_at must be in the future');
+  const slot = `${String(at.getUTCHours()).padStart(2, '0')}:${String(at.getUTCMinutes()).padStart(2, '0')}`;
+  if (!SLOTS.includes(slot)) fail('slot must be 10:00, 12:00, 15:00 or 17:00');
+  const v = {
+    id: Math.max(0, ...siteVisits.map((x) => x.id)) + 1,
+    buyer_id: user.id,
+    unit_id: data.unit_id ?? null,
+    visit_at: nowIso(at),
+    visit_needs: Array.isArray(data.visit_needs) ? [...data.visit_needs] : [],
+    otp: String(Math.floor(1000 + Math.random() * 9000)),
+    status: 'scheduled',
+    checked_in_at: null,
+    created_at: nowIso(),
+  };
+  siteVisits.push(v);
+  return visitJson(v);
+}
+
+export function getSiteVisits(token) {
+  const user = requireRole(token, ['buyer', 'admin']);
+  const list = user.role === 'admin' ? siteVisits : siteVisits.filter((v) => v.buyer_id === user.id);
+  return list.map(visitJson);
+}
+
+export function checkInVisit(visitId, otp) {
+  const v = siteVisits.find((x) => x.id === Number(visitId));
+  if (!v) fail('Visit not found');
+  if (v.status === 'checked_in') fail('This visit is already checked in');
+  if (String(otp || '').trim() !== v.otp) fail('Wrong OTP');
+  v.status = 'checked_in';
+  v.checked_in_at = nowIso();
+  return visitJson(v);
+}
+
+export function getAdminSummary() {
+  freeExpiredHolds();
+  const confirmed = bookings.filter((b) => b.status === 'confirmed');
+  const confirmedIds = new Set(confirmed.map((b) => b.id));
+  const ds = demands.filter((d) => confirmedIds.has(d.booking_id)).map(demandJson);
+  return {
+    total_units: units.length,
+    available_units: units.filter((u) => u.status === 'available').length,
+    on_hold_units: units.filter((u) => u.status === 'on_hold').length,
+    booked_units: units.filter((u) => u.status === 'booked').length,
+    total_collected: confirmed.reduce((s, b) => s + b.token_amount, 0)
+      + ds.filter((d) => d.status === 'paid').reduce((s, d) => s + d.amount, 0),
+    total_pending: ds.filter((d) => d.status !== 'paid').reduce((s, d) => s + d.amount, 0),
+    pending_proofs: milestones.filter((m) => m.status === 'pending').length,
+  };
+}

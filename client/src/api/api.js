@@ -1,0 +1,74 @@
+import * as mock from './mockData.js';
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+const TOKEN_KEY = 'aashray_token';
+
+const delay = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+async function mockCall(fn) { await delay(); return fn(); }   // mock fns throw Error(contract text) on errors
+
+export function getToken() { return sessionStorage.getItem(TOKEN_KEY); }
+export function fileUrl(path) {
+  if (!path) return null;
+  if (path.startsWith('http')) return path;
+  if (USE_MOCK) return path;               // mock uses full URLs or /public paths
+  return API_URL + path;
+}
+
+async function request(method, path, body, isForm = false) {
+  const headers = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let payload;
+  if (body !== undefined) {
+    if (isForm) payload = body;
+    else { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
+  }
+  let res;
+  try { res = await fetch(API_URL + path, { method, headers, body: payload }); }
+  catch { throw new Error('Cannot reach the server. Is the backend running?'); }
+  let data = null;
+  try { data = await res.json(); } catch { /* empty body */ }
+  if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
+  return data;
+}
+
+// ---------- Phase 1 ----------
+export const getHealth = () => USE_MOCK ? mockCall(() => ({ status: 'ok' })) : request('GET', '/api/health');
+export const getProject = (projectId) => USE_MOCK ? mockCall(() => mock.getProject(projectId)) : request('GET', `/api/projects/${projectId}`);
+export const getUnits = async () => USE_MOCK ? mockCall(() => mock.getUnits()) : (await request('GET', '/api/units')).units;
+export const getUnit = (unitId) => USE_MOCK ? mockCall(() => mock.getUnit(unitId)) : request('GET', `/api/units/${unitId}`);
+
+// ---------- Phase 2 ----------
+export async function login(email, password) {
+  const data = USE_MOCK ? await mockCall(() => mock.login(email, password))
+                        : await request('POST', '/api/auth/login', { email, password });
+  sessionStorage.setItem(TOKEN_KEY, data.token);
+  return data;
+}
+export function logout() { sessionStorage.removeItem(TOKEN_KEY); }
+export const getMe = async () => USE_MOCK ? mockCall(() => mock.getMe(getToken())) : (await request('GET', '/api/auth/me')).user;
+export const searchUnits = (filters) => USE_MOCK ? mockCall(() => mock.searchUnits(filters)) : request('POST', '/api/units/search', filters);
+
+// ---------- Phase 3 ----------
+export const holdUnit = (unitId) => USE_MOCK ? mockCall(() => mock.holdUnit(getToken(), unitId)) : request('POST', `/api/units/${unitId}/hold`);
+export const releaseHold = (unitId) => USE_MOCK ? mockCall(() => mock.releaseHold(getToken(), unitId)) : request('DELETE', `/api/units/${unitId}/hold`);
+export const createBooking = (data) => USE_MOCK ? mockCall(() => mock.createBooking(getToken(), data)) : request('POST', '/api/bookings', data);
+export const getMyBooking = () => USE_MOCK ? mockCall(() => mock.getMyBooking(getToken())) : request('GET', '/api/bookings/mine');
+export const getAllBookings = async () => USE_MOCK ? mockCall(() => mock.getAllBookings()) : (await request('GET', '/api/bookings')).bookings;
+export const getMilestones = async () => USE_MOCK ? mockCall(() => mock.getMilestones()) : (await request('GET', '/api/milestones')).milestones;
+export function uploadMilestoneProof(milestoneId, file) {
+  if (USE_MOCK) return mockCall(() => mock.uploadMilestoneProof(milestoneId, file));
+  const form = new FormData();
+  form.append('photo', file);
+  return request('POST', `/api/milestones/${milestoneId}/proof`, form, true);
+}
+export const createPaymentDemand = (data) => USE_MOCK ? mockCall(() => mock.createPaymentDemand(data)) : request('POST', '/api/payment-demands', data);
+export const payDemand = (demandId) => USE_MOCK ? mockCall(() => mock.payDemand(getToken(), demandId)) : request('PATCH', `/api/payment-demands/${demandId}/pay`);
+
+// ---------- Phase 4 ----------
+export const askAI = (question) => USE_MOCK ? mockCall(() => mock.askAI(question)) : request('POST', '/api/ai/ask', { question });
+export const createSiteVisit = (data) => USE_MOCK ? mockCall(() => mock.createSiteVisit(getToken(), data)) : request('POST', '/api/site-visits', data);
+export const getSiteVisits = async () => USE_MOCK ? mockCall(() => mock.getSiteVisits(getToken())) : (await request('GET', '/api/site-visits')).site_visits;
+export const checkInVisit = (visitId, otp) => USE_MOCK ? mockCall(() => mock.checkInVisit(visitId, otp)) : request('POST', `/api/site-visits/${visitId}/check-in`, { otp });
+export const getAdminSummary = () => USE_MOCK ? mockCall(() => mock.getAdminSummary()) : request('GET', '/api/admin/summary');
