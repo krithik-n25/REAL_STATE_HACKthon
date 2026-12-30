@@ -1,0 +1,102 @@
+PRAGMA foreign_keys = ON;
+
+-- Phase 2 (login) – created in Phase 1
+CREATE TABLE users (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  name          TEXT NOT NULL,
+  email         TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role          TEXT NOT NULL CHECK (role IN ('buyer','site_engineer','admin')),
+  created_at    TEXT NOT NULL
+);
+
+-- Phase 1
+CREATE TABLE projects (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  name             TEXT NOT NULL,
+  location         TEXT NOT NULL,
+  possession_date  TEXT NOT NULL,
+  towers           TEXT NOT NULL,          -- "A,B"
+  floors_per_tower INTEGER NOT NULL CHECK (floors_per_tower > 0),
+  units_per_floor  INTEGER NOT NULL CHECK (units_per_floor > 0),
+  built_floors     INTEGER NOT NULL DEFAULT 0   -- used by ghosted floors (Phase 4 NICE)
+);
+
+-- Phase 1 (status/hold used in Phase 3)
+CREATE TABLE units (
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id          INTEGER NOT NULL REFERENCES projects(id),
+  tower               TEXT NOT NULL,
+  floor               INTEGER NOT NULL CHECK (floor >= 0),   -- 0 = ground
+  position            INTEGER NOT NULL CHECK (position BETWEEN 1 AND 4),
+  unit_no             TEXT NOT NULL,                         -- "A-G01", "A-201"
+  bhk                 INTEGER NOT NULL CHECK (bhk IN (1,2,3)),
+  carpet_area         INTEGER NOT NULL CHECK (carpet_area > 0),   -- sq ft
+  super_area          INTEGER NOT NULL CHECK (super_area >= carpet_area),
+  base_price          INTEGER NOT NULL CHECK (base_price > 0),
+  floor_rise_charge   INTEGER NOT NULL DEFAULT 0,
+  parking_charge      INTEGER NOT NULL DEFAULT 0,
+  maintenance_deposit INTEGER NOT NULL DEFAULT 0,
+  facing              TEXT NOT NULL CHECK (facing IN ('north','south','east','west')),
+  near_lift           INTEGER NOT NULL DEFAULT 0 CHECK (near_lift IN (0,1)),
+  has_ramp            INTEGER NOT NULL DEFAULT 0 CHECK (has_ramp IN (0,1)),
+  senior_friendly     INTEGER NOT NULL DEFAULT 0 CHECK (senior_friendly IN (0,1)),
+  status              TEXT NOT NULL DEFAULT 'available'
+                      CHECK (status IN ('available','on_hold','booked')),
+  hold_until          TEXT,
+  held_by             INTEGER REFERENCES users(id),
+  UNIQUE (project_id, unit_no)
+);
+
+-- Phase 3
+CREATE TABLE bookings (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  unit_id       INTEGER NOT NULL UNIQUE REFERENCES units(id),  -- THE no-double-booking rule
+  buyer_id      INTEGER NOT NULL REFERENCES users(id),
+  buyer_name    TEXT NOT NULL,
+  phone         TEXT NOT NULL,
+  co_owner_name TEXT,
+  token_amount  INTEGER NOT NULL CHECK (token_amount > 0),
+  visit_needs   TEXT NOT NULL DEFAULT '[]',     -- JSON array string
+  status        TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed','cancelled')),
+  booked_at     TEXT NOT NULL
+);
+
+-- Phase 3
+CREATE TABLE milestones (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id   INTEGER NOT NULL REFERENCES projects(id),
+  seq          INTEGER NOT NULL,
+  name         TEXT NOT NULL,
+  percent_due  INTEGER NOT NULL CHECK (percent_due BETWEEN 0 AND 100),
+  status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done')),
+  proof_url    TEXT,
+  completed_by INTEGER REFERENCES users(id),
+  completed_at TEXT
+);
+
+-- Phase 3
+CREATE TABLE payment_demands (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id   INTEGER NOT NULL REFERENCES bookings(id),
+  milestone_id INTEGER NOT NULL REFERENCES milestones(id),
+  amount       INTEGER NOT NULL CHECK (amount > 0),
+  due_date     TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'due' CHECK (status IN ('due','paid')),
+  created_at   TEXT NOT NULL,
+  paid_at      TEXT,
+  UNIQUE (booking_id, milestone_id)
+);
+
+-- Phase 4 (NICE)
+CREATE TABLE site_visits (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  buyer_id      INTEGER NOT NULL REFERENCES users(id),
+  unit_id       INTEGER REFERENCES units(id),
+  visit_at      TEXT NOT NULL,
+  visit_needs   TEXT NOT NULL DEFAULT '[]',
+  otp           TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','checked_in')),
+  checked_in_at TEXT,
+  created_at    TEXT NOT NULL
+);

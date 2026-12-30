@@ -1,0 +1,36 @@
+# THE one price function. Every total shown anywhere comes from here.
+from app.config import GST_PERCENT, REGISTRATION_PERCENT, STAMP_DUTY_PERCENT
+
+
+def round_half_up(x: float) -> int:
+    return int(x + 0.5)
+
+
+def price_breakdown(u) -> dict:
+    """u = a units row (or any mapping with the same fields)."""
+    agreement = u["base_price"] + u["floor_rise_charge"] + u["parking_charge"]
+    gst = round_half_up((u["base_price"] + u["floor_rise_charge"]) * GST_PERCENT / 100)
+    stamp = round_half_up(agreement * STAMP_DUTY_PERCENT / 100)
+    reg = round_half_up(agreement * REGISTRATION_PERCENT / 100)
+    total = agreement + gst + stamp + reg + u["maintenance_deposit"]
+    return {
+        "base_price": u["base_price"],
+        "floor_rise_charge": u["floor_rise_charge"],
+        "parking_charge": u["parking_charge"],
+        "gst": gst,
+        "stamp_duty": stamp,
+        "registration_fee": reg,
+        "maintenance_deposit": u["maintenance_deposit"],
+        "total_price": total,
+        "price_per_carpet_sqft": round_half_up(total / u["carpet_area"]),
+        "price_per_super_sqft": round_half_up(total / u["super_area"]),
+        "rates": {
+            "gst_percent": GST_PERCENT,
+            "stamp_duty_percent": STAMP_DUTY_PERCENT,
+            "registration_percent": REGISTRATION_PERCENT,
+        },
+    }
+
+
+def total_price(u) -> int:
+    return price_breakdown(u)["total_price"]
