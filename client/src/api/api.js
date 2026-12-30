@@ -66,6 +66,7 @@ export const cancelBooking = (bookingId) => USE_MOCK ? mockCall(() => mock.cance
 export const issueAllotment = (bookingId) => USE_MOCK ? mockCall(() => mock.issueAllotment(getToken(), bookingId)) : request('POST', `/api/bookings/${bookingId}/allotment`);
 export const payAgreement = async (bookingId, reference_no) => (USE_MOCK ? await mockCall(() => mock.payAgreement(getToken(), bookingId, reference_no)) : await request('POST', `/api/bookings/${bookingId}/agreement-payment`, { reference_no })).payments;
 export const registerAgreement = (bookingId, registration_no) => USE_MOCK ? mockCall(() => mock.registerAgreement(getToken(), bookingId, registration_no)) : request('POST', `/api/bookings/${bookingId}/agreement`, { registration_no });
+export const givePossession = (bookingId) => USE_MOCK ? mockCall(() => mock.givePossession(getToken(), bookingId)) : request('POST', `/api/bookings/${bookingId}/possession`);
 export const choosePaymentPlan = (bookingId, data) => USE_MOCK ? mockCall(() => mock.choosePaymentPlan(getToken(), bookingId, data)) : request('POST', `/api/bookings/${bookingId}/payment-plan`, data);
 export const getMyBooking = () => USE_MOCK ? mockCall(() => mock.getMyBooking(getToken())) : request('GET', '/api/bookings/mine');
 export const getBookingEligibility = (unitId) => USE_MOCK ? mockCall(() => mock.getBookingEligibility(getToken(), unitId)) : request('GET', `/api/bookings/eligibility?unit_id=${unitId}`);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { ArrowUpRight, Building2, CalendarDays, Wallet, KeyRound, ShieldCheck, Home } from 'lucide-react';
+import { ArrowUpRight, Building2, CalendarDays, Wallet, KeyRound, ShieldCheck, Home, FileText } from 'lucide-react';
 import { decideVisit, getMilestones, getMyBooking, getSiteVisits, payMyShare } from '../api/api.js';
 import { formatDate, formatRupees } from '../utils/format.js';
 import AgreementCard from '../components/AgreementCard.jsx';
@@ -11,10 +11,13 @@ import DemandCard from '../components/DemandCard.jsx';
 import JourneySteps from '../components/JourneySteps.jsx';
 import PaymentPlanCard from '../components/PaymentPlanCard.jsx';
 import PaymentList from '../components/PaymentList.jsx';
+import MyDocuments from '../components/MyDocuments.jsx';
 import MilestoneTimeline from '../components/MilestoneTimeline.jsx';
 import VisitDecisionCard from '../components/VisitDecisionCard.jsx';
 import VisitList from '../components/VisitList.jsx';
 import '../styles/phase3.css';
+import '../styles/phase4.css';
+import '../styles/phase5.css';
 
 const rise = (delay = 0) => ({
   initial: { opacity: 0, y: 24 },
@@ -29,6 +32,7 @@ export default function MyPaymentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [tab, setTab] = useState('home');
   const [visits, setVisits] = useState([]);
   const [visitsError, setVisitsError] = useState('');
 
@@ -137,9 +141,9 @@ export default function MyPaymentsPage() {
           <motion.div className="card receipts-card" {...rise()}>
             <h2 className="section-title-sm">Booking {cancelled.booking_no} is <em>cancelled</em></h2>
             <p>Flat {cancelled.unit_no} was cancelled on {formatDate(cancelled.cancelled_at)}. Your full token of {formatRupees(cancelled.token_amount)} is refunded.</p>
-            <PaymentList payments={mine.payments} />
           </motion.div>
         )}
+        {cancelled && <MyDocuments mine={mine} />}
         <motion.div className="card p3-empty" {...rise()}>
           <span className="p3-empty-icon"><Home size={28} /></span>
           <h2 className="section-title">{cancelled ? <>Looking for <em>another home?</em></> : <>You haven't booked <em>a flat yet</em></>}</h2>
@@ -160,6 +164,13 @@ export default function MyPaymentsPage() {
       {journey}
       {decisionCards}
 
+      <div className="segmented glass-pill desk-tabs" role="tablist" aria-label="My Home" style={{ margin: '1rem 0' }}>
+        <button type="button" role="tab" aria-selected={tab === 'home'} className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}><Home size={15} /> My Home</button>
+        <button type="button" role="tab" aria-selected={tab === 'documents'} className={tab === 'documents' ? 'active' : ''} onClick={() => setTab('documents')}><FileText size={15} /> My Documents</button>
+      </div>
+
+      {tab === 'documents' && <MyDocuments mine={mine} />}
+      {tab === 'home' && (
       <div className="p3-stack">
         <motion.div className="card pay-head" {...rise()}>
           <div>
@@ -227,6 +238,7 @@ export default function MyPaymentsPage() {
 
         {visitsSection}
       </div>
+      )}
     </section>
   );
 }

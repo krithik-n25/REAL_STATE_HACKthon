@@ -29,13 +29,14 @@ export default function MyLoanCard({ booking, loan }) {
             <div><dt>Your own contribution</dt><dd>{formatRupees(loan.own_contribution)}</dd></div>
             <div><dt>Interest and tenure</dt><dd>{booking.interest_rate}% for {booking.tenure_years} years</dd></div>
             <div><dt>Sanction reference</dt><dd>{booking.sanction_reference}</dd></div>
-            <div><dt>Pre-EMI this month (interest only)</dt><dd>{formatRupees(loan.pre_emi)}</dd></div>
+            {!booking.possession_at && <div><dt>Pre-EMI this month (interest only)</dt><dd>{formatRupees(loan.pre_emi)}</dd></div>}
           </>
         )}
       </dl>
       <p className="muted small">
-        {isLoan ? 'Full EMI after possession. Until then you pay interest only on the money the bank has disbursed.'
-          : 'You pay each stage yourself, after its photo proof.'}
+        {!isLoan ? 'You pay each stage yourself, after its photo proof.'
+          : booking.possession_at ? 'You have possession, so the full EMI starts now. Your bank tells you the exact amount.'
+            : 'Full EMI after possession. Until then you pay interest only on the money the bank has disbursed.'}
       </p>
     </div>
   );

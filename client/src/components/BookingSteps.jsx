@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { FileText, Stamp } from 'lucide-react';
-import { issueAllotment, registerAgreement } from '../api/api.js';
+import { FileText, KeyRound, Stamp } from 'lucide-react';
+import { givePossession, issueAllotment, registerAgreement } from '../api/api.js';
 import { formatDate } from '../utils/format.js';
 import '../styles/phase5b.css';
 
@@ -54,6 +54,20 @@ export default function BookingSteps({ booking, onBooking }) {
       done: Boolean(booking.payment_plan),
       info: booking.payment_plan && (booking.payment_plan === 'home_loan' ? `Home loan · ${booking.bank_name}` : 'Self-funded'),
       waiting: 'Waiting for the buyer',
+    },
+    {
+      name: 'Possession',
+      done: Boolean(booking.possession_at),
+      info: booking.possession_at && `${booking.possession_letter_no} · ${formatDate(booking.possession_at)}`,
+      // Always enabled: the backend refuses it until every stage is verified and paid.
+      action: (
+        <>
+          <p className="muted small">After every stage below is verified and paid.</p>
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run(() => givePossession(booking.id), 'Possession letter issued')}>
+            <KeyRound size={15} /> Issue possession letter
+          </button>
+        </>
+      ),
     },
   ];
   const current = steps.findIndex((s) => !s.done);

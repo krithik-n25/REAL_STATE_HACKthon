@@ -749,6 +749,18 @@ export function choosePaymentPlan(token, bookingId, data = {}) {
   return bookingJson(b);
 }
 
+export function givePossession(token, bookingId) {
+  requireRole(token, ['admin']);
+  const b = activeBooking(bookingId);
+  if (b.stage === 'possession') fail('The possession letter is already issued');
+  const ready = milestones.filter((m) => m.project_id === findUnit(b.unit_id).project_id).every((m) => m.status === 'done' && m.proof_url
+    && (m.seq === 1 || demands.some((d) => d.booking_id === b.id && d.milestone_id === m.id && d.status === 'paid')));
+  if (b.stage !== 'plan_selected' || !ready) fail('All stages must be verified and paid before possession');
+  const possession_at = nowIso();
+  Object.assign(b, { stage: 'possession', possession_at, possession_letter_no: documentNo('PL', b.id, possession_at) });
+  return bookingJson(b);
+}
+
 // The 10 steps and the buyer's next one – same texts as server/app/journey.py.
 function journey(buyerId, b, ds) {
   const at = (current_step, next_step) => ({ current_step, next_step });

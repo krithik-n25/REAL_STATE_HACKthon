@@ -598,3 +598,56 @@ def test_current_step_follows_the_buyer(client, riya, admin, engineer):
 def test_cancelled_buyer_can_book_again(client, riya, booked):
     cancel(client, riya, booked["id"])
     assert mine(client, riya)["current_step"] == 5
+
+
+# ---------- Part 6: possession ----------
+NOT_READY = "All stages must be verified and paid before possession"
+
+
+def possession(client, who, booking_id):
+    return client.post(f"/api/bookings/{booking_id}/possession", headers=who)
+
+
+def test_possession_after_every_stage(client, riya, admin, engineer, loan_booking):
+    booking_id = loan_booking["id"]
+    assert_error(possession(client, admin, booking_id), 409, NOT_READY)
+    for milestone_id in (3, 4, 5, 6):
+        upload(client, engineer, milestone_id)
+    assert_error(possession(client, admin, booking_id), 409, NOT_READY)  # verified, but no letters yet
+    letters = [demand(client, admin, booking_id, m).json() for m in (2, 3, 4, 5, 6)]
+    for d in letters:
+        assert_error(possession(client, admin, booking_id), 409, NOT_READY)
+        if d["buyer_share"]:
+            assert buyer_pays(client, riya, d["id"]).status_code == 201
+        if d["bank_share"]:
+            assert bank_pays(client, admin, d["id"]).status_code == 201
+
+    r = possession(client, admin, booking_id)
+    b = r.json()
+    assert (r.status_code, b["stage"]) == (200, "possession")
+    assert b["possession_letter_no"] == f"AAS/PL/{b['possession_at'][:4]}/{booking_id:04d}"
+    assert_error(possession(client, admin, booking_id), 409, "The possession letter is already issued")
+    m = mine(client, riya)
+    assert (m["current_step"], m["booking"]["possession_at"]) == (10, b["possession_at"])
+    loan = m["loan_summary"]
+    assert (loan["buyer_paid"], loan["bank_disbursed"]) == (1003400, 4013600)  # exactly own money + loan
+
+
+def test_possession_needs_every_milestone(client, admin, engineer, riya, signed, db):
+    choose(client, riya, signed["id"], plan="self")
+    for m in (3, 4, 5, 6):
+        upload(client, engineer, m)
+    for m in (2, 3, 4, 5, 6):
+        buyer_pays(client, riya, demand(client, admin, signed["id"], m).json()["id"])
+    db.execute("UPDATE milestones SET status = 'pending' WHERE id = 1")
+    assert_error(possession(client, admin, signed["id"]), 409, NOT_READY)
+
+
+def test_possession_errors_and_roles(client, riya, engineer, admin, booked):
+    for who in (riya, engineer):
+        assert_error(possession(client, who, booked["id"]), 403, NOT_ALLOWED)
+    assert_error(client.post(f"/api/bookings/{booked['id']}/possession"), 401, "Please log in")
+    assert_error(possession(client, admin, 999), 404, "Booking not found")
+    assert_error(possession(client, admin, booked["id"]), 409, NOT_READY)
+    cancel(client, riya, booked["id"])
+    assert_error(possession(client, admin, booked["id"]), 409, "This booking is cancelled")

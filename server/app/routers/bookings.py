@@ -300,6 +300,35 @@ def choose_payment_plan(
     return booking_to_json(booking)
 
 
+@router.post("/{booking_id}/possession")
+def give_possession(
+    booking_id: int,
+    user: dict = Depends(require_role("admin")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    """The last step. Stage 1 is paid with the agreement; every other stage needs a paid demand letter."""
+    with transaction(conn):
+        booking = get_active_booking(conn, booking_id)
+        if booking["stage"] == "possession":
+            api_error(409, "The possession letter is already issued")
+        open_stages = conn.execute(
+            "SELECT COUNT(*) FROM milestones m "
+            "LEFT JOIN payment_demands d ON d.milestone_id = m.id AND d.booking_id = ? "
+            "WHERE m.project_id = ? AND (m.status != 'done' OR m.proof_url IS NULL "
+            "OR (m.seq > 1 AND COALESCE(d.status, '') != 'paid'))",
+            (booking_id, booking["project_id"]),
+        ).fetchone()[0]
+        if booking["stage"] != "plan_selected" or open_stages:
+            api_error(409, "All stages must be verified and paid before possession")
+        now = now_iso()
+        conn.execute(
+            "UPDATE bookings SET stage = 'possession', possession_letter_no = ?, possession_at = ? WHERE id = ?",
+            (document_no("PL", booking_id, now), now, booking_id),
+        )
+        booking = get_booking(conn, booking_id)
+    return booking_to_json(booking)
+
+
 @router.get("/eligibility")
 def eligibility(
     unit_id: int | None = None,

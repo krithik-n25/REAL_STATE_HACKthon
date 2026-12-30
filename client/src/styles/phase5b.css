@@ -80,6 +80,12 @@
 .share-form { width: 100%; }
 .share-form-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 
+/* ---------- my documents ---------- */
+.doc-list li { align-items: center; }
+.doc-list li > svg { flex: none; color: var(--accent-deep); }
+.doc-list li > span { flex: 1; min-width: 0; }
+.doc-list .btn { flex: none; }
+
 /* ---------- printable page ---------- */
 .sheet-portal { position: fixed; inset: 0; z-index: 400; overflow-y: auto; padding: 1.2rem; background: var(--bg-soft); }
 .sheet-bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; margin-bottom: 1.2rem; }

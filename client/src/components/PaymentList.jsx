@@ -2,7 +2,7 @@ import { formatDate, formatRupees } from '../utils/format.js';
 import { RECORDED_NOTE } from '../utils/booking.js';
 import '../styles/phase5b.css';
 
-const KIND_LABEL = {
+export const KIND_LABEL = {
   token: 'Booking token',
   agreement: 'Agreement amount',
   govt_charges: 'Stamp duty & registration (to the Government)',
