@@ -6,6 +6,7 @@ import { RotateCcw, Move3d } from 'lucide-react';
 import FlatBox, { FLAT } from './FlatBox.jsx';
 import { sceneColors } from './sceneColors.js';
 import { LabelLayer, LabelProjector, useLabelRefs } from './ScreenLabels.jsx';
+import '../../styles/phase4.css';
 
 // ---- Layout constants (1 unit ≈ 4 m) ----
 const GAP = 0.1;
@@ -299,8 +300,9 @@ function CameraRig({ controls, view, shapeKey }) {
 }
 
 export default function Tower3D({ units, selectedId, onSelect, highlightIds = null, builtFloors = null, project = null }) {
-  // TODO (Phase 4): builtFloors – floors above this number are shown ghosted (under construction).
-  void builtFloors;
+  // Ghost floors (CONTRACT 8.8): floor >= built_floors is not built yet → drawn "under construction".
+  const built = Number.isInteger(builtFloors) ? builtFloors : null;
+  const isGhost = (u) => built !== null && u.floor >= built;
   const controls = useRef();
   const labelRefs = useLabelRefs();
   const [hoverId, setHoverId] = useState(null);
@@ -322,6 +324,17 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
       position: [shape.towerX[name] ?? 0, shape.height + 2.4, 0],
       content: <div className="tower-label">Tower {name}</div>,
     }));
+    // "Under construction" tag beside the unbuilt floors of each tower.
+    if (built !== null && built < shape.floors) {
+      const midFloor = (built + shape.floors) / 2;
+      for (const name of shape.towers) {
+        list.push({
+          id: `ghost-${name}`,
+          position: [(shape.towerX[name] ?? 0) + shape.w / 2 + 0.9, PLINTH + midFloor * FLOOR_H, shape.d / 2],
+          content: <div className="ghost-tag">🏗️ Under construction</div>,
+        });
+      }
+    }
     for (const id of new Set([hoverId, selectedId])) {
       const u = id != null && units.find((x) => x.id === id);
       if (!u) continue;
@@ -333,12 +346,14 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
           <div className="tower-tag">
             <span className={`dot dot--${u.status}`} />
             {u.unit_no}
+            {isGhost(u) && <span className="ghost-tag-note">· Under construction</span>}
           </div>
         ),
       });
     }
     return list;
-  }, [shape, hoverId, selectedId, units]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shape, hoverId, selectedId, units, built]);
 
   return (
     <div className="tower3d">
@@ -385,6 +400,7 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
                 onHover={setHoverId}
                 highlighted={highlightSet ? highlightSet.has(u.id) : false}
                 dimmed={highlightSet ? !highlightSet.has(u.id) : false}
+                ghost={isGhost(u)}
                 onSelect={onSelect}
               />
             );

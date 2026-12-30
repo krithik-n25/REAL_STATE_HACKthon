@@ -131,3 +131,33 @@
   .ai-launcher span { display: none; }
   .ai-panel { left: 0.6rem; right: 0.6rem; bottom: 0.6rem; width: auto; max-height: calc(100% - 1.2rem); }
 }
+
+/* ==========================================================================
+   Part B – Ghost floors (floors not built yet)
+   ========================================================================== */
+.ghost-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-light);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px dashed var(--accent-deep);
+  box-shadow: var(--shadow);
+  font-size: 0.74rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text);
+}
+.ghost-tag-note { font-family: var(--font-body); font-weight: 400; font-size: 0.72rem; color: var(--text-muted); }
+.legend-ghost {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 3px;
+  border: 1.5px dashed var(--accent-deep);
+  background: color-mix(in srgb, var(--glow) 35%, transparent);
+}
+.senior-mode .ghost-tag { font-size: 0.85rem; }

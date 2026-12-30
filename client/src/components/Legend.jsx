@@ -1,9 +1,11 @@
 import { STATUS_LABEL } from '../utils/format.js';
+import '../styles/phase4.css';
 
 const ORDER = ['available', 'on_hold', 'booked'];
 
 // counts (optional): { available: 52, on_hold: 1, booked: 11 }
-export default function Legend({ counts }) {
+// ghost (optional, Phase 4): show the "Under construction" key for unbuilt floors.
+export default function Legend({ counts, ghost = false }) {
   return (
     <ul className="legend">
       {ORDER.map((s) => (
@@ -13,6 +15,12 @@ export default function Legend({ counts }) {
           {counts && <span className="legend-count">{counts[s] ?? 0}</span>}
         </li>
       ))}
+      {ghost && (
+        <li className="legend-item">
+          <span className="legend-ghost" aria-hidden="true" />
+          <span className="legend-label">Under construction</span>
+        </li>
+      )}
     </ul>
   );
 }

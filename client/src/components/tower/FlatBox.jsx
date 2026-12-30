@@ -16,12 +16,15 @@ export default function FlatBox({
   hovered,
   highlighted,         // true = glow (search match)
   dimmed,              // true = fade out (not a search match)
+  ghost = false,       // true = floor not built yet (CONTRACT 8.8): see-through + wireframe
   onSelect,
   onHover,             // onHover(unitId | null)
 }) {
   const c = sceneColors();
   const group = useRef();
-  const statusColor = c[unit.status] || c.available;
+  // Ghost floors show no status colour on the glass; the balcony rail still tells the status.
+  const railColor = c[unit.status] || c.available;
+  const statusColor = ghost && !highlighted ? c.glass : railColor;
 
   // Selected flat lifts a little; smooth movement every frame.
   useFrame((_, dt) => {
@@ -30,16 +33,16 @@ export default function FlatBox({
     group.current.position.y += (targetY - group.current.position.y) * Math.min(1, dt * 10);
   });
 
-  const opacity = dimmed ? 0.15 : 1;
-  const transparent = dimmed;
+  const opacity = dimmed ? 0.15 : ghost ? (highlighted ? 0.6 : 0.25) : 1;
+  const transparent = dimmed || ghost;
 
   // three.js only picks up a change of `transparent` after the material recompiles,
   // so without this the non-matching flats never fade when a search highlights others.
   useEffect(() => {
     group.current?.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
-  }, [transparent]);
+  }, [transparent]);   // also covers ghost floors
   const glassEmissive = highlighted ? c.glow : statusColor;
-  const glassIntensity = highlighted ? 1.1 : hovered || selected ? 0.95 : 0.42;
+  const glassIntensity = highlighted ? 1.1 : hovered || selected ? 0.95 : ghost ? 0.1 : 0.42;
   const bodyEmissive = highlighted ? c.glow : c.accent;
   const bodyIntensity = highlighted ? 0.35 : hovered ? 0.18 : 0;
 
@@ -60,7 +63,7 @@ export default function FlatBox({
       </mesh>
 
       {/* Plaster body */}
-      <mesh castShadow={!dimmed} receiveShadow>
+      <mesh castShadow={!transparent} receiveShadow>
         <boxGeometry args={[FLAT.w, FLAT.h, FLAT.d]} />
         <meshStandardMaterial
           color={c.wall}
@@ -69,9 +72,10 @@ export default function FlatBox({
           emissiveIntensity={bodyIntensity}
           transparent={transparent}
           opacity={opacity}
-          depthWrite={!dimmed}
+          depthWrite={!transparent}
         />
         {selected && <Edges color={c.white} lineWidth={2.5} scale={1.02} />}
+        {ghost && !selected && !dimmed && <Edges color={c.accentDeep} lineWidth={1.2} />}
       </mesh>
 
       {/* Side window (left or right outer wall) */}
@@ -124,7 +128,7 @@ export default function FlatBox({
           </mesh>
         ))}
         {/* balcony slab */}
-        <mesh position={[0, balconyY, 0.2]} castShadow={!dimmed} receiveShadow>
+        <mesh position={[0, balconyY, 0.2]} castShadow={!transparent} receiveShadow>
           <boxGeometry args={[1.62, 0.06, 0.4]} />
           <meshStandardMaterial color={c.wall} roughness={0.8} transparent={transparent} opacity={opacity} />
         </mesh>
@@ -132,7 +136,7 @@ export default function FlatBox({
         <mesh position={[0, balconyY + 0.17, 0.39]}>
           <boxGeometry args={[1.62, 0.26, 0.025]} />
           <meshStandardMaterial
-            color={statusColor}
+            color={railColor}
             emissive={glassEmissive}
             emissiveIntensity={highlighted ? 0.8 : hovered ? 0.5 : 0.15}
             roughness={0.5}
