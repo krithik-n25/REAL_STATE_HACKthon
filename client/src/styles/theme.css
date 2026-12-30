@@ -1,0 +1,90 @@
+/* ==========================================================================
+   Aashray theme – the ONLY place colours / fonts are defined.
+   Palette: Design-Theme.md (warm, minimal, premium). Components use variables only.
+   ========================================================================== */
+:root {
+  /* ---- Design palette (Design-Theme.md) ---- */
+  --bg: #FFFFFF;          /* main background */
+  --bg-soft: #F3F1EE;     /* section / page background */
+  --text: #141414;        /* headings, main text */
+  --text-muted: #6E6A66;  /* small text, captions */
+  --accent: #F6C28B;      /* soft peach-yellow: buttons, highlights */
+  --accent-deep: #E9A25F; /* warm amber: hover, active, icons */
+  --glow: #FFD9A8;        /* warm glow / gradients */
+
+  /* ---- Fonts ---- */
+  --font-heading: 'Poppins', 'Inter', sans-serif;      /* big titles, 700–800 */
+  --font-serif: 'Playfair Display', Georgia, serif;     /* italic word in section headings */
+  --font-body: 'Inter', sans-serif;                     /* body + labels, 300–400 */
+  --font-scale: 1;
+
+  /* ---- Contract (F1) names, mapped onto the palette ---- */
+  --color-bg: var(--bg-soft);
+  --color-surface: var(--bg);
+  --color-primary: var(--accent-deep);
+  --color-primary-soft: var(--glow);
+  --color-accent: var(--accent);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-border: rgba(20, 20, 20, 0.08);   /* --text at 8% */
+  --color-on-dark: var(--bg);
+
+  /* ---- Status (functional – the only colours outside the palette) ---- */
+  --status-available: #6DBE8C;   /* soft sage green */
+  --status-hold: var(--accent-deep);
+  --status-booked: #D9695F;      /* muted terracotta red */
+  --danger: #C8553D;
+  --success: #4E9F6E;
+
+  /* ---- 3D scene materials (taken from the courtyard photo) ---- */
+  --scene-wall: #F4EBDD;        /* lime-plaster cream */
+  --scene-wood: #6B3A26;        /* carved teak pillars */
+  --scene-wood-light: #A0643F;
+  --scene-roof: #A9533A;        /* terracotta roof tiles */
+  --scene-floor-tile: #9A4A34;  /* red courtyard tiles */
+  --scene-grass: #7E9B5B;
+  --scene-leaf: #4F7A3A;
+  --scene-ground: #E8DCCB;
+  --scene-wood-floor: #C89B6D;
+  --scene-tile-floor: #E9E3DA;
+  --scene-fabric: #E6D3BC;
+  --scene-dark: #2B2522;
+  --scene-glass: #CFE3E8;
+  --scene-water: #8FC3CF;
+
+  /* ---- Shape, depth, glass ---- */
+  --radius: 22px;
+  --radius-sm: 14px;
+  --radius-pill: 999px;
+  --shadow: 0 10px 40px rgba(20, 20, 20, 0.06);
+  --shadow-hover: 0 18px 50px rgba(20, 20, 20, 0.10);
+  --glass-bg: rgba(255, 255, 255, 0.18);        /* on photos / dark */
+  --glass-bg-light: rgba(255, 255, 255, 0.72);  /* on light backgrounds */
+  --glass-border: rgba(255, 255, 255, 0.32);
+  --glass-blur: 14px;
+  --overlay-warm: linear-gradient(180deg, rgba(20, 20, 20, 0.45) 0%, rgba(20, 20, 20, 0.08) 38%, rgba(233, 162, 95, 0.18) 70%, rgba(20, 20, 20, 0.55) 100%);
+  --gradient-warm: linear-gradient(135deg, var(--bg) 0%, var(--glow) 55%, var(--accent) 100%);
+  --gradient-title: linear-gradient(180deg, var(--bg) 35%, var(--glow) 100%);
+
+  --btn-height: 44px;
+  --nav-height: 76px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Phase 2 turns this class on – defined now. Bigger text, stronger contrast, bigger buttons.
+   html:has(...) makes rem sizes grow too when the class is put on <body>. */
+.senior-mode,
+html:has(> body.senior-mode) {
+  --font-scale: 1.35;
+  --text: #000000;
+  --text-muted: #2B2522;
+  --color-text: #000000;
+  --color-muted: #2B2522;
+  --color-bg: #FFFFFF;
+  --color-primary: #B86A26;
+  --color-border: #141414;
+  --glass-bg-light: rgba(255, 255, 255, 0.95);
+  --btn-height: 60px;
+}
+
+html { font-size: calc(16px * var(--font-scale)); }
