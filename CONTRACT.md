@@ -38,7 +38,9 @@ client/.env
 server/.env   (never commit; commit server/.env.example)
   JWT_SECRET=change-me-aashray
   AI_API_KEY=
-  AI_MODEL=<gemini flash model name>
+  AI_MODEL=<Groq model name, e.g. openai/gpt-oss-120b>
+  AI_API_KEY_FALLBACK=      (optional, used when the first key is refused, e.g. limit reached)
+  AI_MODEL_FALLBACK=<a different Groq model, e.g. openai/gpt-oss-20b – limits are per model>
 
 ---
 
@@ -556,3 +558,24 @@ api.js additions:
 
 Admin booking list item = Booking + "project_id" (so the admin can load that project's milestones):
 {"id": 12, "unit_id": 9, "unit_no": "A-201", "project_id": 1, "buyer_id": 1, ...rest of Booking}
+### 8.8 Contract additions – Phase 4 (agreed 30 Dec, 11:45)
+AI assistant:
+- POST /api/ai/ask body: {"question": "2BHK ground floor 45 lakh ni andar?", "project_id": 1}
+  (project_id optional, default 1). Response = AIAnswer (section 4), unchanged shape.
+- The LLM ONLY turns the question into SearchFilters + language. The "reply" text is built by the
+  BACKEND from database rows (template per language) – so the AI can never invent a flat or a price.
+- reply lists up to 5 unit_nos with their total price in lakh, then "and N more".
+- No match → reply "No flats match. Try a bigger budget or another BHK." (in the same language).
+- source: "ai" when the LLM parsed it, "fallback" when the keyword parser did.
+- api.js: askAI(question, projectId = 1)   ← optional 2nd argument added
+
+Admin summary:
+- GET /api/admin/summary?project_id= (admin, optional, default 1) → AdminSummary for that project.
+
+Site visits:
+- visit_at time part must be one of the slots (10:00, 12:00, 15:00, 17:00), e.g. "2027-01-05T10:00:00Z".
+  (We treat the time as the site's local slot label for the demo.)
+- Only the buyer who booked the visit and admins see its otp.
+
+Ghost floors:
+- Floors with floor >= project.built_floors are drawn as "under construction" (transparent) in 3D.
