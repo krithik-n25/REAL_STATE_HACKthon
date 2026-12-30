@@ -333,3 +333,92 @@ def test_cancelled_booking_stops_here(client, riya, admin, booked):
     for r in (allot(client, admin, booking_id), pay_agreement(client, riya, booking_id),
               register(client, admin, booking_id)):
         assert_error(r, 409, "This booking is cancelled")
+
+
+# ---------- Part 4: payment plan ----------
+LOAN = {"plan": "home_loan", "bank_name": "HDFC Bank", "loan_amount": 4013600, "interest_rate": 8.5,
+        "tenure_years": 20, "sanction_reference": "HDFC/HL/2026/77812"}
+
+
+def choose(client, who, booking_id, **change):
+    return client.post(f"/api/bookings/{booking_id}/payment-plan", json={**LOAN, **change}, headers=who)
+
+
+@pytest.fixture
+def signed(client, riya, admin, booked):
+    allot(client, admin, booked["id"])
+    pay_agreement(client, riya, booked["id"])
+    assert register(client, admin, booked["id"]).status_code == 200
+    return booked
+
+
+def test_home_loan_at_the_rbi_limit(client, riya, signed):
+    before = mine(client, riya)["loan_summary"]
+    assert before == {
+        "property_cost": 5017000, "max_ltv_percent": 80, "max_loan": 4013600, "loan_amount": None,
+        "own_contribution": None, "buyer_paid": 501700, "bank_disbursed": 0, "pre_emi": 0,
+    }
+    assert_error(choose(client, riya, signed["id"], loan_amount=4013601), 400,
+                 "Loan cannot be more than 80% of the property cost (RBI limit)")
+    r = choose(client, riya, signed["id"], sanction_reference=" HDFC/HL/2026/77812 ")
+    b = r.json()
+    assert (r.status_code, b["stage"], b["payment_plan"]) == (200, "plan_selected", "home_loan")
+    assert {k: b[k] for k in LOAN if k != "plan"} == {k: v for k, v in LOAN.items() if k != "plan"}
+    assert mine(client, riya)["loan_summary"] == {
+        **before, "loan_amount": 4013600, "own_contribution": 1003400}
+    assert_error(choose(client, riya, signed["id"], plan="self"), 409, "Your payment plan is already set")
+
+
+def test_self_plan_ignores_loan_fields(client, riya, signed):
+    b = choose(client, riya, signed["id"], plan="self").json()
+    assert (b["stage"], b["payment_plan"]) == ("plan_selected", "self")
+    assert all(b[k] is None for k in LOAN if k != "plan")
+    summary = mine(client, riya)["loan_summary"]
+    assert (summary["loan_amount"], summary["own_contribution"]) == (0, 5017000)
+
+
+@pytest.mark.parametrize("cost, max_loan, percent", [
+    (3_090_000, 2_781_000, 90),    # 1 BHK
+    (3_500_000, 3_000_000, 90),    # the 90% slab ends at a loan of 30 lakh
+    (3_800_000, 3_040_000, 80),
+    (5_017_000, 4_013_600, 80),
+    (7_532_000, 6_025_600, 80),    # 3 BHK: the LOAN is under 75 lakh, the cost is not
+    (9_500_000, 7_500_000, 80),    # the 80% slab ends at a loan of 75 lakh
+    (12_000_000, 9_000_000, 75),
+])
+def test_rbi_slab_depends_on_the_loan_amount(cost, max_loan, percent):
+    from app.pricing import ltv_percent, max_loan as limit
+    assert limit(cost) == max_loan
+    assert ltv_percent(max_loan) == percent
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"plan": "cash"}, "plan must be home_loan or self"),
+    ({"plan": None}, "plan must be home_loan or self"),
+    ({"bank_name": " "}, "bank_name is required"),
+    ({"loan_amount": None}, "loan_amount must be more than 0"),
+    ({"loan_amount": 0}, "loan_amount must be more than 0"),
+    ({"loan_amount": 7500001}, "Loan cannot be more than 75% of the property cost (RBI limit)"),
+    ({"interest_rate": 4.9}, "interest_rate must be between 5 and 15"),
+    ({"interest_rate": 15.1}, "interest_rate must be between 5 and 15"),
+    ({"interest_rate": None}, "interest_rate must be between 5 and 15"),
+    ({"tenure_years": 4}, "tenure_years must be between 5 and 30"),
+    ({"tenure_years": 31}, "tenure_years must be between 5 and 30"),
+    ({"tenure_years": None}, "tenure_years must be between 5 and 30"),
+    ({"sanction_reference": " "}, "sanction_reference is required for a home loan"),
+])
+def test_payment_plan_errors(client, riya, signed, change, message):
+    assert_error(choose(client, riya, signed["id"], **change), 400, message)
+    assert mine(client, riya)["booking"]["stage"] == "agreement_signed"
+
+
+def test_payment_plan_order_and_roles(client, riya, arjun, engineer, admin, booked):
+    booking_id = booked["id"]
+    assert_error(choose(client, riya, booking_id), 409, "Complete the agreement first")
+    allot(client, admin, booking_id)
+    pay_agreement(client, riya, booking_id)
+    assert_error(choose(client, riya, booking_id), 409, "Complete the agreement first")
+    for who in (engineer, admin):
+        assert_error(choose(client, who, booking_id), 403, NOT_ALLOWED)
+    assert_error(choose(client, arjun, booking_id), 403, "This is not your booking")
+    assert_error(choose(client, riya, 999), 404, "Booking not found")

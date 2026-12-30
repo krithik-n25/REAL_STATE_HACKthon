@@ -849,3 +849,29 @@ without its paid token (both are saved in one transaction).
 | registerAgreement(bookingId, registrationNo) | number, string | Booking | POST /api/bookings/{id}/agreement |
 
 My Home and the admin booking list refresh every 5 seconds, so each side sees the other's step without a reload.
+
+### 10.5 Payment plan: home loan or self
+RBI loan-to-value slabs (LTV_SLABS), chosen by the LOAN amount: up to ₹30 L → max 90% of property_cost,
+up to ₹75 L → 80%, above → 75%. Stamp duty, registration and the maintenance deposit are never part of the loan.
+The plan can be chosen once.
+
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| POST | /api/bookings/{id}/payment-plan | B (own) | {"plan": "home_loan", "bank_name": "HDFC Bank", "loan_amount": 4013600, "interest_rate": 8.5, "tenure_years": 20, "sanction_reference": "HDFC/HL/2026/77812"} or {"plan": "self"} | 200 Booking (stage "plan_selected") | 404 "Booking not found" · 403 "This is not your booking" · 409 "This booking is cancelled" · 409 "Your payment plan is already set" · 409 "Complete the agreement first" · 400 "plan must be home_loan or self" · 400 "bank_name is required" · 400 "loan_amount must be more than 0" · 400 "Loan cannot be more than 80% of the property cost (RBI limit)" (the % of that loan's slab) · 400 "interest_rate must be between 5 and 15" · 400 "tenure_years must be between 5 and 30" · 400 "sanction_reference is required for a home loan" |
+
+With plan "self" the loan fields are ignored and stay null.
+
+GET /api/bookings/mine gets "loan_summary" (null without a booking):
+```json
+{
+  "property_cost": 5017000, "max_ltv_percent": 80, "max_loan": 4013600, "loan_amount": 4013600,
+  "own_contribution": 1003400, "buyer_paid": 501700, "bank_disbursed": 0, "pre_emi": 0
+}
+```
+- loan_amount and own_contribution are null until a plan is chosen; plan "self" → 0 and the full property_cost.
+- max_loan = the biggest loan any slab allows; max_ltv_percent = the slab of that loan.
+- buyer_paid and bank_disbursed leave out government charges. pre_emi = round(bank_disbursed × rate / 100 / 12).
+
+api.js: choosePaymentPlan(bookingId, data) → POST /api/bookings/{id}/payment-plan, returns Booking.
+Banks in the form: SBI · HDFC Bank · ICICI Bank · Axis Bank · Kotak Mahindra Bank · Bank of Baroda · LIC Housing Finance
+(the backend accepts any bank name).

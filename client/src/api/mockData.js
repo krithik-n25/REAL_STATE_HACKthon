@@ -692,10 +692,54 @@ export function registerAgreement(token, bookingId, registrationNo) {
   return bookingJson(b);
 }
 
+// RBI: the LOAN amount picks the slab.
+const LTV_SLABS = [[3000000, 90], [7500000, 80], [Infinity, 75]];
+const ltvPercent = (loan) => LTV_SLABS.find(([limit]) => loan <= limit)[1];
+const maxLoan = (cost) => Math.max(...LTV_SLABS.map(([limit, percent]) => Math.min(Math.floor((cost * percent) / 100), limit)));
+
+function loanSummary(b, u, ps) {
+  const cost = propertyCost(u);
+  const loan = b.payment_plan === 'self' ? 0 : b.loan_amount;
+  const paidBy = (payer) => ps.filter((p) => p.payer === payer && p.kind !== 'govt_charges').reduce((s, p) => s + p.amount, 0);
+  return {
+    property_cost: cost,
+    max_ltv_percent: ltvPercent(maxLoan(cost)),
+    max_loan: maxLoan(cost),
+    loan_amount: loan,
+    own_contribution: loan === null ? null : cost - loan,
+    buyer_paid: paidBy('buyer'),
+    bank_disbursed: paidBy('bank'),
+    pre_emi: roundHalfUp((paidBy('bank') * (b.interest_rate || 0)) / 100 / 12),
+  };
+}
+
+export function choosePaymentPlan(token, bookingId, data = {}) {
+  const user = requireRole(token, ['buyer']);
+  const b = activeBooking(bookingId, user.id);
+  if (b.payment_plan) fail('Your payment plan is already set');
+  if (b.stage !== 'agreement_signed') fail('Complete the agreement first');
+  if (!['home_loan', 'self'].includes(data.plan)) fail('plan must be home_loan or self');
+  if (data.plan === 'home_loan') {
+    const bank_name = String(data.bank_name || '').trim();
+    const sanction_reference = String(data.sanction_reference || '').trim();
+    const { loan_amount, interest_rate, tenure_years } = data;
+    if (!bank_name) fail('bank_name is required');
+    if (!(loan_amount > 0)) fail('loan_amount must be more than 0');
+    const percent = ltvPercent(loan_amount);
+    if (loan_amount * 100 > propertyCost(findUnit(b.unit_id)) * percent) fail(`Loan cannot be more than ${percent}% of the property cost (RBI limit)`);
+    if (!(interest_rate >= 5 && interest_rate <= 15)) fail('interest_rate must be between 5 and 15');
+    if (!(tenure_years >= 5 && tenure_years <= 30)) fail('tenure_years must be between 5 and 30');
+    if (!sanction_reference) fail('sanction_reference is required for a home loan');
+    Object.assign(b, { bank_name, loan_amount, interest_rate, tenure_years, sanction_reference });
+  }
+  Object.assign(b, { payment_plan: data.plan, stage: 'plan_selected' });
+  return bookingJson(b);
+}
+
 export function getMyBooking(token) {
   const user = requireRole(token, ['buyer']);
   const mine = bookings.filter((b) => b.buyer_id === user.id);
-  if (mine.length === 0) return { booking: null, unit: null, demands: [], payments: [], agreement_dues: null, summary: null };
+  if (mine.length === 0) return { booking: null, unit: null, demands: [], payments: [], agreement_dues: null, loan_summary: null, summary: null };
   const active = mine.filter((x) => x.status === 'confirmed');   // an active booking comes before a cancelled one
   const b = (active.length ? active : mine).reduce((a, c) => (c.booked_at > a.booked_at || (c.booked_at === a.booked_at && c.id > a.id) ? c : a));
   const u = findUnit(b.unit_id);
@@ -709,6 +753,7 @@ export function getMyBooking(token) {
     demands: ds,
     payments: clone(ps),
     agreement_dues: agreementDues(u),
+    loan_summary: loanSummary(b, u, ps),
     summary: {
       total_price: priceBreakdown(u).total_price,
       paid_amount: ps.reduce((s, p) => s + p.amount, 0) + paidDemands,

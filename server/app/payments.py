@@ -6,6 +6,7 @@ from datetime import timedelta
 from app.config import TOKEN_REFUND_DAYS
 from app.db import now_iso, parse_iso
 from app.errors import api_error
+from app.pricing import ltv_percent, max_loan, property_cost, round_half_up
 
 
 def clean_reference(value: str | None) -> str:
@@ -52,3 +53,24 @@ def cancel_until(booking) -> str | None:
     until = parse_iso(booking["booked_at"]) + timedelta(days=TOKEN_REFUND_DAYS)
     until = until.strftime("%Y-%m-%dT%H:%M:%SZ")
     return until if until >= now_iso() else None
+
+
+def loan_summary(booking, unit, payments: list[dict]) -> dict:
+    """Who pays what. Government charges are never part of the property cost or the loan."""
+    cost = property_cost(unit)
+    limit = max_loan(cost)
+    loan = 0 if booking["payment_plan"] == "self" else booking["loan_amount"]  # None = no plan yet
+
+    def paid_by(payer: str) -> int:
+        return sum(p["amount"] for p in payments if p["payer"] == payer and p["kind"] != "govt_charges")
+
+    return {
+        "property_cost": cost,
+        "max_ltv_percent": ltv_percent(limit),
+        "max_loan": limit,
+        "loan_amount": loan,
+        "own_contribution": None if loan is None else cost - loan,
+        "buyer_paid": paid_by("buyer"),
+        "bank_disbursed": paid_by("bank"),
+        "pre_emi": round_half_up(paid_by("bank") * (booking["interest_rate"] or 0) / 100 / 12),
+    }

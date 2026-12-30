@@ -28,6 +28,8 @@ HOLD_MINUTES = 15
 BOOKING_TOKEN = 51_000          # fixed, refundable
 TOKEN_REFUND_DAYS = 15          # full refund if cancelled in time and before the agreement
 RERA_MAX_BEFORE_AGREEMENT = 10  # % of the property cost
+# RBI loan-to-value: (loan up to, max % of the property cost). The LOAN amount picks the slab.
+LTV_SLABS = [(3_000_000, 90), (7_500_000, 80), (None, 75)]
 JWT_HOURS = 8
 
 ALLOWED_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]

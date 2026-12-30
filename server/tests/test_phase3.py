@@ -227,7 +227,7 @@ def test_my_booking(client, riya, arjun):
     r = client.get("/api/bookings/mine", headers=riya)
     assert (r.status_code, r.json()) == (
         200, {"booking": None, "unit": None, "demands": [], "payments": [],
-              "agreement_dues": None, "summary": None})
+              "agreement_dues": None, "loan_summary": None, "summary": None})
 
     mine = client.get("/api/bookings/mine", headers=arjun).json()
     assert mine["booking"]["unit_no"] == mine["unit"]["unit_no"] == "A-302"

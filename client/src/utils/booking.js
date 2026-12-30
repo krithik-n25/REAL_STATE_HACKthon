@@ -14,3 +14,7 @@ export const STAGE_LABEL = {
   possession: 'Possession given',
 };
 export const stageLabel = (booking) => (booking.status === 'cancelled' ? 'Cancelled' : STAGE_LABEL[booking.stage]);
+
+export const BANKS = [
+  'SBI', 'HDFC Bank', 'ICICI Bank', 'Axis Bank', 'Kotak Mahindra Bank', 'Bank of Baroda', 'LIC Housing Finance',
+];

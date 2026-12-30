@@ -8,6 +8,7 @@ import { formatDate, formatRupees } from '../utils/format.js';
 import AgreementCard from '../components/AgreementCard.jsx';
 import CancelBooking from '../components/CancelBooking.jsx';
 import DemandCard from '../components/DemandCard.jsx';
+import PaymentPlanCard from '../components/PaymentPlanCard.jsx';
 import PaymentList from '../components/PaymentList.jsx';
 import MilestoneTimeline from '../components/MilestoneTimeline.jsx';
 import VisitDecisionCard from '../components/VisitDecisionCard.jsx';
@@ -199,6 +200,7 @@ export default function MyPaymentsPage() {
         </motion.div>
 
         <AgreementCard booking={booking} dues={mine.agreement_dues} onPaid={() => load(true)} />
+        <PaymentPlanCard booking={booking} loan={mine.loan_summary} onSaved={() => load(true)} />
 
         <motion.div className="card receipts-card" {...rise(0.05)}>
           <h2 className="section-title-sm">Payments and <em>receipts</em></h2>

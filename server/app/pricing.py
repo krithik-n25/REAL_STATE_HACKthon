@@ -2,6 +2,7 @@
 from app.config import (
     BOOKING_TOKEN,
     GST_PERCENT,
+    LTV_SLABS,
     REGISTRATION_PERCENT,
     RERA_MAX_BEFORE_AGREEMENT,
     STAMP_DUTY_PERCENT,
@@ -73,3 +74,15 @@ def government_charges(u) -> int:
 def agreement_amount(u) -> int:
     """Token + this = exactly 10% of the property cost, the RERA limit before the agreement."""
     return round_half_up(property_cost(u) * RERA_MAX_BEFORE_AGREEMENT / 100) - BOOKING_TOKEN
+
+
+def ltv_percent(loan_amount: int) -> int:
+    """RBI: how much of the property cost a loan of this size may cover."""
+    return next(percent for limit, percent in LTV_SLABS if limit is None or loan_amount <= limit)
+
+
+def max_loan(cost: int) -> int:
+    """The biggest loan RBI allows for this property cost, rounded down to a rupee."""
+    return max(
+        min(cost * percent // 100, limit or cost) for limit, percent in LTV_SLABS
+    )
