@@ -1,12 +1,27 @@
 import sqlite3
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 
 from app.db import get_db, now_iso
 from app.errors import api_error
 from app.pricing import price_breakdown, total_price
 
 router = APIRouter()
+
+
+class SearchFilters(BaseModel):
+    """Every field is optional; null = no filter."""
+
+    project_id: int | None = None  # default 1
+    bhk: int | None = None
+    min_price: int | None = None
+    max_price: int | None = None
+    floor_min: int | None = None
+    floor_max: int | None = None
+    facing: str | None = None
+    senior_friendly: bool | None = None
+    available_only: bool | None = None
 
 
 def unit_to_json(row) -> dict:
@@ -39,14 +54,48 @@ def release_expired_holds(conn: sqlite3.Connection) -> None:
     )
 
 
-@router.get("")
-def list_units(conn: sqlite3.Connection = Depends(get_db)):
+def load_units(conn: sqlite3.Connection, project_id: int) -> list[sqlite3.Row]:
     release_expired_holds(conn)
-    rows = conn.execute("SELECT * FROM units ORDER BY tower, floor, position").fetchall()
-    return {"units": [unit_to_json(r) for r in rows]}
+    return conn.execute(
+        "SELECT * FROM units WHERE project_id = ? ORDER BY tower, floor, position", (project_id,)
+    ).fetchall()
 
 
-# Phase 2: POST /search
+def search_unit_ids(conn: sqlite3.Connection, f: SearchFilters) -> list[int]:
+    """THE search. Used by POST /search and by the AI (Phase 4)."""
+    if f.bhk is not None and f.bhk not in (1, 2, 3):
+        api_error(400, "bhk must be 1, 2 or 3")
+    if f.facing is not None and f.facing not in ("north", "south", "east", "west"):
+        api_error(400, "facing must be north, south, east or west")
+    if f.min_price is not None and f.max_price is not None and f.max_price <= f.min_price:
+        api_error(400, "max_price must be more than min_price")
+
+    def matches(u) -> bool:
+        price = total_price(u)  # the honest price, so this can't be done in SQL
+        return (
+            (f.bhk is None or u["bhk"] == f.bhk)
+            and (f.min_price is None or price >= f.min_price)
+            and (f.max_price is None or price <= f.max_price)
+            and (f.floor_min is None or u["floor"] >= f.floor_min)
+            and (f.floor_max is None or u["floor"] <= f.floor_max)
+            and (f.facing is None or u["facing"] == f.facing)
+            and (not f.senior_friendly or bool(u["senior_friendly"]))
+            and (not f.available_only or u["status"] == "available")
+        )
+
+    project_id = 1 if f.project_id is None else f.project_id
+    return [u["id"] for u in load_units(conn, project_id) if matches(u)]
+
+
+@router.get("")
+def list_units(project_id: int = 1, conn: sqlite3.Connection = Depends(get_db)):
+    return {"units": [unit_to_json(r) for r in load_units(conn, project_id)]}
+
+
+@router.post("/search")
+def search_units(filters: SearchFilters, conn: sqlite3.Connection = Depends(get_db)):
+    ids = search_unit_ids(conn, filters)
+    return {"unit_ids": ids, "count": len(ids)}
 
 
 @router.get("/{unit_id}")

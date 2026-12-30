@@ -497,3 +497,35 @@ All inserts in ONE transaction.
 
 ### 8.5 Rounding (both sides)
 round = round-half-UP everywhere (int(x + 0.5)). Example: 803941.5 → 803942.    
+
+### 8.6 Role-locked login (replaces 8.1 login rules)
+- Login page "/login" = 3 role cards: Buyer · Site Engineer · Admin + "Continue as guest".
+- Each card opens its own form: /login/buyer · /login/engineer · /login/admin
+  (URL "engineer" = role "site_engineer").
+- An account can ONLY log in through its own role's form. Admin credentials on the Buyer
+  form (or any other mix) are rejected by the BACKEND.
+- POST /api/auth/login body now REQUIRES role:
+  {"email": "riya@aashray.in", "password": "demo123", "role": "buyer"}
+  Success 200 {"token": "<jwt>", "user": User}
+  Errors:
+  - 400 "Email and password are required"
+  - 400 "Choose your role to log in"            (role missing)
+  - 400 "role must be buyer, site_engineer or admin"
+  - 401 "Wrong email, password or role"         (wrong password OR account belongs to another role –
+                                                  same message, so nobody can find other roles' accounts)
+- api.js: login(email, password, role)   ← changed signature (3rd argument required)
+- One account per role in the seed (each with its own password):
+  | Role | Email | Password |
+  |---|---|---|
+  | buyer | riya@aashray.in | buyer@123 |
+  | buyer | arjun@aashray.in | buyer@123 |
+  | site_engineer | engineer@aashray.in | engineer@123 |
+  | admin | admin@aashray.in | admin@123 |
+  | buyer | offline@aashray.in | buyer@123 |
+  (Passwords are demo values only – never real ones.)
+- What each role can do (backend-enforced):
+  | Role | Can | Cannot |
+  |---|---|---|
+  | buyer | browse 3D, filters, AI, hold/book flats, own payments | add/edit flats or buildings, upload proof, raise demands, see others' bookings |
+  | site_engineer | browse 3D (view only), upload milestone proof | book, add flats/buildings, raise demands, see payments |
+  | admin | browse 3D (view only), add buildings/flats, see all bookings, raise demands | book a flat, upload proof (engineer's job) |

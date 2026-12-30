@@ -7,8 +7,10 @@ from app.config import DB_PATH, SEED_PHOTO_DIR, UPLOAD_DIR
 from app.db import get_conn, now_iso
 from app.pricing import round_half_up, total_price
 from app.security import hash_password
+from app.unit_factory import build_units, insert_units
 
-PASSWORD = "demo123"  # demo value only
+# Demo values only, one password per role
+PASSWORDS = {"buyer": "buyer@123", "site_engineer": "engineer@123", "admin": "admin@123"}
 ARJUN, ENGINEER, OFFLINE = 2, 3, 5
 
 USERS = [  # ids 1..5 in this order
@@ -19,14 +21,16 @@ USERS = [  # ids 1..5 in this order
     ("Offline Buyer", "offline@aashray.in", "buyer"),
 ]
 
-# bhk -> (carpet_area, super_area, base_price, parking_charge)
-FLAT_TYPES = {
-    1: (520, 730, 2_800_000, 150_000),
-    2: (780, 1090, 4_500_000, 250_000),
-    3: (1150, 1600, 6_800_000, 350_000),
-}
-# position -> (bhk, facing, near_lift)
-POSITIONS = {1: (2, "north", 1), 2: (2, "south", 1), 3: (1, "west", 0), 4: (3, "east", 0)}
+UNIT_TYPES = [
+    {"position": 1, "bhk": 2, "carpet_area": 780, "super_area": 1090, "base_price": 4_500_000,
+     "parking_charge": 250_000, "facing": "north", "near_lift": True},
+    {"position": 2, "bhk": 2, "carpet_area": 780, "super_area": 1090, "base_price": 4_500_000,
+     "parking_charge": 250_000, "facing": "south", "near_lift": True},
+    {"position": 3, "bhk": 1, "carpet_area": 520, "super_area": 730, "base_price": 2_800_000,
+     "parking_charge": 150_000, "facing": "west", "near_lift": False},
+    {"position": 4, "bhk": 3, "carpet_area": 1150, "super_area": 1600, "base_price": 6_800_000,
+     "parking_charge": 350_000, "facing": "east", "near_lift": False},
+]
 
 BOOKED = ["A-G04", "A-103", "A-302", "A-404", "A-501", "A-703", "B-G02", "B-204", "B-401", "B-603"]
 
@@ -45,7 +49,7 @@ def seed_users(conn):
     for name, email, role in USERS:
         conn.execute(
             "INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
-            (name, email, hash_password(PASSWORD), role, now),
+            (name, email, hash_password(PASSWORDS[role]), role, now),
         )
 
 
@@ -58,22 +62,7 @@ def seed_project(conn):
 
 
 def seed_units(conn):
-    for tower in ("A", "B"):
-        for floor in range(8):
-            for position, (bhk, facing, near_lift) in POSITIONS.items():
-                carpet, super_area, base, parking = FLAT_TYPES[bhk]
-                unit_no = f"{tower}-{floor or 'G'}0{position}"
-                conn.execute(
-                    "INSERT INTO units (project_id, tower, floor, position, unit_no, bhk, carpet_area, "
-                    "super_area, base_price, floor_rise_charge, parking_charge, maintenance_deposit, "
-                    "facing, near_lift, has_ramp, senior_friendly) "
-                    "VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 60000, ?, ?, ?, ?)",
-                    (
-                        tower, floor, position, unit_no, bhk, carpet, super_area, base,
-                        floor * 20_000, parking, facing, near_lift,
-                        int(floor == 0), int(floor <= 2 and near_lift == 1),
-                    ),
-                )
+    insert_units(conn, build_units(1, ["A", "B"], 8, 4, UNIT_TYPES, 20_000, 60_000))
 
 
 def seed_bookings(conn):

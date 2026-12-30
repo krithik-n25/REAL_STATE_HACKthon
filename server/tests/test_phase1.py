@@ -120,6 +120,6 @@ def test_seed_milestones_photos_and_payment(client, db):
 def test_passwords(db):
     stored = db.execute("SELECT password_hash FROM users WHERE id = 1").fetchone()[0]
     assert stored.startswith("pbkdf2_sha256$100000$")
-    assert verify_password("demo123", stored)
+    assert verify_password("buyer@123", stored)
     assert not verify_password("wrong", stored)
-    assert hash_password("demo123") != stored  # fresh salt every time
+    assert hash_password("buyer@123") != stored  # fresh salt every time
