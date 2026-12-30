@@ -161,3 +161,97 @@
   background: color-mix(in srgb, var(--glow) 35%, transparent);
 }
 .senior-mode .ghost-tag { font-size: 0.85rem; }
+
+/* ==========================================================================
+   Part C – Site visit with OTP
+   ========================================================================== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  display: grid;
+  place-items: center;
+  padding: 1.2rem;
+  background: color-mix(in srgb, var(--text) 40%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  overflow-y: auto;
+}
+.modal-sheet {
+  width: min(520px, 100%);
+  max-height: calc(100vh - 2.4rem);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: 28px;
+  background: var(--bg);
+  box-shadow: var(--shadow-hover);
+}
+.modal-sheet.is-big { width: min(680px, 100%); }
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1.4rem 1.5rem 1.1rem; background: var(--gradient-warm); }
+.modal-title { font-size: clamp(1.7rem, 3vw, 2.2rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1.05; margin-top: 0.2rem; }
+.visit-form { display: flex; flex-direction: column; gap: 1.1rem; padding: 1.4rem 1.5rem 1.6rem; }
+
+.slot-pills { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.45rem; }
+.slot-pill {
+  min-height: calc(var(--btn-height) - 4px);
+  border-radius: var(--radius-pill);
+  background: var(--bg-soft);
+  border: 1px solid transparent;
+  font-family: var(--font-heading);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.25s var(--ease), border-color 0.25s var(--ease), transform 0.25s var(--ease);
+}
+.slot-pill:hover { border-color: var(--accent-deep); transform: translateY(-1px); }
+.slot-pill.active { background: var(--accent); border-color: var(--accent-deep); }
+
+.otp-done { display: flex; flex-direction: column; align-items: stretch; gap: 1rem; padding: 1.5rem; text-align: center; }
+.otp-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 1.6rem 1rem;
+  border-radius: var(--radius);
+  background: var(--gradient-warm);
+  box-shadow: var(--shadow);
+}
+.otp-label { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; }
+.otp-label svg { color: var(--accent-deep); }
+.otp-code { font-family: var(--font-heading); font-size: clamp(3.4rem, 9vw, 4.6rem); font-weight: 800; letter-spacing: 0.18em; line-height: 1.1; padding-left: 0.18em; font-variant-numeric: tabular-nums; }
+.otp-hint { font-family: var(--font-serif); font-style: italic; font-size: 1.15rem; }
+.otp-facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem 1.2rem; font-size: 0.92rem; }
+.otp-facts span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.otp-facts svg { color: var(--accent-deep); }
+
+.chip.chip--visit-due { background: color-mix(in srgb, var(--status-hold) 22%, var(--bg)); }
+.chip.chip--visit-ok { background: color-mix(in srgb, var(--success) 16%, var(--bg)); }
+.dot.dot--visit-due { background: var(--status-hold); }
+.dot.dot--visit-ok { background: var(--success); }
+
+.visit-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
+.card.visit-card { display: flex; flex-direction: column; gap: 0.7rem; }
+.card.visit-card.is-done { background: color-mix(in srgb, var(--success) 5%, var(--bg)); }
+.visit-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.6rem; }
+.visit-unit { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.035em; line-height: 1.05; }
+.visit-otp { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.7rem 0.9rem; border-radius: var(--radius-sm); background: var(--glow); font-size: 0.82rem; }
+.visit-otp span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.visit-otp strong { font-family: var(--font-heading); font-size: 1.5rem; letter-spacing: 0.14em; font-variant-numeric: tabular-nums; }
+
+.flat-visit-btn { margin-top: 0.5rem; }
+.data-table.data-table--static tbody tr { cursor: default; }
+.data-table.data-table--static tbody tr:hover { background: transparent; }
+.otp-check { display: flex; align-items: center; gap: 0.4rem; }
+.input--box.otp-input { width: 5.2rem; text-align: center; letter-spacing: 0.2em; font-family: var(--font-heading); font-weight: 600; min-height: calc(var(--btn-height) - 6px); }
+
+/* Admin Desk tabs (Bookings · Site visits) */
+.desk-tabs { display: inline-flex; padding: 0.25rem; gap: 0.15rem; }
+.desk-tabs button { display: inline-flex; align-items: center; gap: 0.4rem; }
+
+.senior-mode .slot-pills { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.senior-mode .slot-pill { font-size: 1.15rem; }
+.senior-mode .visit-otp strong { font-size: 1.9rem; }
+@media (max-width: 560px) {
+  .slot-pills { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

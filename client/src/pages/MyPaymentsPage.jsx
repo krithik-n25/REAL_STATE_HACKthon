@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { ArrowUpRight, Building2, CalendarDays, Wallet, KeyRound, ShieldCheck, Home } from 'lucide-react';
-import { getMilestones, getMyBooking, getProject, payDemand } from '../api/api.js';
+import { getMilestones, getMyBooking, getProject, getSiteVisits, payDemand } from '../api/api.js';
 import { formatDate, formatRupees } from '../utils/format.js';
 import DemandCard from '../components/DemandCard.jsx';
 import MilestoneTimeline from '../components/MilestoneTimeline.jsx';
+import VisitList from '../components/VisitList.jsx';
 import '../styles/phase3.css';
 
 const rise = (delay = 0) => ({
@@ -24,11 +25,16 @@ export default function MyPaymentsPage() {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [payingId, setPayingId] = useState(null);
+  const [visits, setVisits] = useState([]);
+  const [visitsError, setVisitsError] = useState('');
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     setError('');
     try {
+      getSiteVisits()
+        .then((list) => { setVisits(list); setVisitsError(''); })
+        .catch((e) => setVisitsError(e.message));
       const data = await getMyBooking();
       setMine(data);
       if (data.unit) {
@@ -92,6 +98,18 @@ export default function MyPaymentsPage() {
     );
   }
 
+  // Phase 4: "My site visits" – shown with or without a booking.
+  const visitsSection = (
+    <motion.div className="card" style={{ padding: '1.8rem', marginTop: '1rem' }} {...rise(0.2)}>
+      <h2 className="section-title-sm" style={{ fontSize: '1.3rem', marginBottom: '1.2rem' }}>My site <em>visits</em></h2>
+      {visitsError && <p className="field-error">{visitsError}</p>}
+      {!visitsError && visits.length === 0 && (
+        <p className="muted">No visits booked yet. Open any flat on the tower and tap "Book a site visit".</p>
+      )}
+      {visits.length > 0 && <VisitList visits={visits} />}
+    </motion.div>
+  );
+
   if (!mine || !mine.booking) {
     return (
       <section className="section p3-page">
@@ -102,6 +120,7 @@ export default function MyPaymentsPage() {
           <p className="section-lead">Pick a flat on the live tower – your payments and the builder's photo proof will show up here.</p>
           <Link to="/#explore" className="btn btn-primary">Explore flats <ArrowUpRight size={16} /></Link>
         </motion.div>
+        {visitsSection}
       </section>
     );
   }
@@ -168,6 +187,8 @@ export default function MyPaymentsPage() {
           {!msError && milestones.length === 0 && <p className="muted">No milestones yet.</p>}
           {milestones.length > 0 && <MilestoneTimeline milestones={milestones} />}
         </motion.div>
+
+        {visitsSection}
       </div>
     </section>
   );
