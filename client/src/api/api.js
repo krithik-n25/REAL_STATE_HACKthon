@@ -36,19 +36,21 @@ async function request(method, path, body, isForm = false) {
 // ---------- Phase 1 ----------
 export const getHealth = () => USE_MOCK ? mockCall(() => ({ status: 'ok' })) : request('GET', '/api/health');
 export const getProject = (projectId) => USE_MOCK ? mockCall(() => mock.getProject(projectId)) : request('GET', `/api/projects/${projectId}`);
-export const getUnits = async () => USE_MOCK ? mockCall(() => mock.getUnits()) : (await request('GET', '/api/units')).units;
+export const getUnits = async (projectId = 1) => USE_MOCK ? mockCall(() => mock.getUnits(projectId)) : (await request('GET', `/api/units?project_id=${projectId}`)).units;
 export const getUnit = (unitId) => USE_MOCK ? mockCall(() => mock.getUnit(unitId)) : request('GET', `/api/units/${unitId}`);
 
 // ---------- Phase 2 ----------
-export async function login(email, password) {
-  const data = USE_MOCK ? await mockCall(() => mock.login(email, password))
-                        : await request('POST', '/api/auth/login', { email, password });
+export async function login(email, password, role) {
+  const data = USE_MOCK ? await mockCall(() => mock.login(email, password, role))
+                        : await request('POST', '/api/auth/login', { email, password, role });
   sessionStorage.setItem(TOKEN_KEY, data.token);
   return data;
 }
 export function logout() { sessionStorage.removeItem(TOKEN_KEY); }
 export const getMe = async () => USE_MOCK ? mockCall(() => mock.getMe(getToken())) : (await request('GET', '/api/auth/me')).user;
 export const searchUnits = (filters) => USE_MOCK ? mockCall(() => mock.searchUnits(filters)) : request('POST', '/api/units/search', filters);
+export const getProjects = async () => USE_MOCK ? mockCall(() => mock.getProjects()) : (await request('GET', '/api/projects')).projects;
+export const createProject = (data) => USE_MOCK ? mockCall(() => mock.createProject(getToken(), data)) : request('POST', '/api/projects', data);
 
 // ---------- Phase 3 ----------
 export const holdUnit = (unitId) => USE_MOCK ? mockCall(() => mock.holdUnit(getToken(), unitId)) : request('POST', `/api/units/${unitId}/hold`);

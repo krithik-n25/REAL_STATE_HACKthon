@@ -1,5 +1,5 @@
-import { Suspense, useMemo, useRef, useState } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Sky } from '@react-three/drei';
 import * as THREE from 'three';
 import { RotateCcw, Move3d } from 'lucide-react';
@@ -13,21 +13,56 @@ const CELL = FLAT.w + GAP;              // flat pitch inside a floor
 const SLAB = 0.12;
 const FLOOR_H = FLAT.h + SLAB;          // one storey
 const PLINTH = 0.3;
-const TOWER_W = CELL * 2;               // 2 x 2 flats per floor
 const TOWER_GAP = 6;
-const TOWER_X = { A: -(TOWER_W / 2 + TOWER_GAP / 2), B: TOWER_W / 2 + TOWER_GAP / 2 };
 
-// Stable positions per unit id (so polling never resets the 3D objects).
+// Footprint of one floor for 1–4 flats:
+// 1 → single box · 2 → side by side · 3 → 2 front + 1 back · 4 → 2 × 2.
+// Each slot: x/z offset inside the tower + which outer walls get the window (outX) and balcony (outZ).
+const SLOTS = {
+  1: { cols: 1, rows: 1, at: { 1: [0, 0, 1, 1] } },
+  2: { cols: 2, rows: 1, at: { 1: [-0.5, 0, -1, 1], 2: [0.5, 0, 1, 1] } },
+  3: { cols: 2, rows: 2, at: { 1: [-0.5, 0.5, -1, 1], 2: [0.5, 0.5, 1, 1], 3: [0, -0.5, 1, -1] } },
+  4: { cols: 2, rows: 2, at: { 1: [-0.5, 0.5, -1, 1], 2: [0.5, 0.5, 1, 1], 3: [-0.5, -0.5, -1, -1], 4: [0.5, -0.5, 1, -1] } },
+};
+
+// Everything the scene needs, from the project's numbers (towers, floors, flats per floor).
+function buildingShape(project, units) {
+  let towers;
+  let floors;
+  let perFloor;
+  if (project) {
+    towers = project.towers;
+    floors = project.floors_per_tower;
+    perFloor = project.units_per_floor;
+  } else {
+    towers = [...new Set(units.map((u) => u.tower))];
+    floors = Math.max(1, ...units.map((u) => u.floor + 1));
+    perFloor = Math.max(1, ...units.map((u) => u.position));
+  }
+  perFloor = Math.min(4, Math.max(1, perFloor));
+  floors = Math.min(20, Math.max(1, floors));
+  const slot = SLOTS[perFloor];
+  const w = slot.cols * CELL;
+  const d = slot.rows * CELL;
+  const step = w + TOWER_GAP;
+  const towerX = {};
+  towers.forEach((name, i) => { towerX[name] = (i - (towers.length - 1) / 2) * step; });
+  const spanW = towers.length * w + (towers.length - 1) * TOWER_GAP;
+  const height = PLINTH + floors * FLOOR_H + SLAB;
+  return { towers, floors, perFloor, slot, w, d, towerX, spanW, height, key: `${towers.join(',')}|${floors}|${perFloor}` };
+}
+
+// Stable positions per unit (so polling never resets the 3D objects).
 const layoutCache = new Map();
-function flatLayout(u) {
-  const key = `${u.id}-${u.tower}-${u.floor}-${u.position}`;
+function flatLayout(shape, u) {
+  const key = `${shape.key}|${u.id}-${u.tower}-${u.floor}-${u.position}`;
   if (!layoutCache.has(key)) {
-    const col = (u.position - 1) % 2;           // 0 = left, 1 = right
-    const front = u.position <= 2;              // 1,2 front · 3,4 back
-    const x = (TOWER_X[u.tower] ?? 0) + (col === 0 ? -CELL / 2 : CELL / 2);
-    const z = front ? CELL / 2 : -CELL / 2;
+    if (layoutCache.size > 6000) layoutCache.clear();
+    const [cx, cz, outX, outZ] = shape.slot.at[u.position] || [0, 0, 1, 1];
+    const x = (shape.towerX[u.tower] ?? 0) + cx * CELL;
+    const z = cz * CELL;
     const y = PLINTH + u.floor * FLOOR_H + SLAB + FLAT.h / 2;
-    layoutCache.set(key, { position: [x, y, z], outX: col === 0 ? -1 : 1, outZ: front ? 1 : -1 });
+    layoutCache.set(key, { position: [x, y, z], outX, outZ });
   }
   return layoutCache.get(key);
 }
@@ -60,36 +95,48 @@ function useTileTexture(color, grout) {
   }, [color, grout]);
 }
 
-function Ground() {
+function Ground({ shape }) {
   const c = sceneColors();
   const tiles = useTileTexture(c.floorTile, c.wall);
-  const plazaW = TOWER_W * 2 + TOWER_GAP + 7;
+  const single = shape.towers.length === 1;
+  const plazaW = shape.spanW + 7 + (single ? 8 : 0);
+  const plazaD = shape.d + 8;
+  const hw = plazaW / 2;
+  const hd = plazaD / 2;
+  // Planters sit in the gaps between towers (or beside a single tower).
+  const planters = single
+    ? [shape.w / 2 + 3.4]
+    : shape.towers.slice(1).map((name, i) => (shape.towerX[name] + shape.towerX[shape.towers[i]]) / 2);
+  const trees = [
+    [-hw - 2.7, 4], [-hw - 2.2, -5], [hw + 2.7, 4.5], [hw + 2.3, -4.6], [-hw * 0.68, hd + 3.6], [hw * 0.68, hd + 3.6],
+    [-hw * 0.39, -hd - 3.1], [hw * 0.49, -hd - 3.4], [-hw - 6.7, 0], [hw + 6.7, -0.5],
+  ];
   return (
     <group>
       {/* lawn */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} receiveShadow>
-        <circleGeometry args={[70, 64]} />
+        <circleGeometry args={[Math.max(70, shape.spanW * 3, shape.height * 4), 64]} />
         <meshStandardMaterial color={c.grass} roughness={1} />
       </mesh>
       {/* raised tiled courtyard */}
       <mesh position={[0, 0.06, 0]} receiveShadow>
-        <boxGeometry args={[plazaW, 0.12, TOWER_W + 8]} />
+        <boxGeometry args={[plazaW, 0.12, plazaD]} />
         <meshStandardMaterial map={tiles} roughness={0.35} metalness={0.05} />
       </mesh>
       {/* cream border of the courtyard */}
       <mesh position={[0, 0.05, 0]} receiveShadow>
-        <boxGeometry args={[plazaW + 0.6, 0.1, TOWER_W + 8.6]} />
+        <boxGeometry args={[plazaW + 0.6, 0.1, plazaD + 0.6]} />
         <meshStandardMaterial color={c.wall} roughness={0.9} />
       </mesh>
       {/* path to the entrance */}
-      <mesh position={[0, 0.02, TOWER_W / 2 + 4 + 5]} receiveShadow>
+      <mesh position={[0, 0.02, hd + 5]} receiveShadow>
         <boxGeometry args={[2.4, 0.04, 10]} />
         <meshStandardMaterial color={c.ground} roughness={0.9} />
       </mesh>
       {/* courtyard planter with banana plants + tree between the towers */}
-      <Planter position={[0, 0.12, 0]} />
+      {planters.map((x) => <Planter key={x} position={[x, 0.12, 0]} />)}
       {/* trees around */}
-      {[[-13, 4], [-12.5, -5], [13, 4.5], [12.6, -4.6], [-7, 9.5], [7, 9.5], [-4, -9], [5, -9.3], [-17, 0], [17, -0.5]].map(([x, z], i) => (
+      {trees.map(([x, z], i) => (
         <Tree key={i} position={[x, 0, z]} scale={0.9 + (i % 3) * 0.18} />
       ))}
     </group>
@@ -154,26 +201,28 @@ function Banana({ position, rotation = 0 }) {
 }
 
 // Structure of one tower: plinth, slabs (wooden bands), carved-wood pillars, lanterns, terracotta hip roof.
-function TowerShell({ name, floors }) {
+function TowerShell({ shape, name }) {
   const c = sceneColors();
-  const x = TOWER_X[name];
+  const { floors, w, d } = shape;
+  const x = shape.towerX[name] ?? 0;
   const height = floors * FLOOR_H + SLAB;
   const roofBaseY = PLINTH + height;
-  const half = TOWER_W / 2 + 0.22;
-  const pillars = [
-    [-half, half], [half, half], [-half, -half], [half, -half], [0, half + 0.02], [0, -half - 0.02],
-  ];
+  const hx = w / 2 + 0.22;
+  const hz = d / 2 + 0.22;
+  const pillars = [[-hx, hz], [hx, hz], [-hx, -hz], [hx, -hz]];
+  if (w > CELL) pillars.push([0, hz + 0.02], [0, -hz - 0.02]);
+  const roofSize = Math.max(w, d) + 1.6;
   return (
     <group>
       {/* plinth step */}
       <mesh position={[x, PLINTH / 2, 0]} castShadow receiveShadow>
-        <boxGeometry args={[TOWER_W + 1.2, PLINTH, TOWER_W + 1.2]} />
+        <boxGeometry args={[w + 1.2, PLINTH, d + 1.2]} />
         <meshStandardMaterial color={c.floorTile} roughness={0.55} />
       </mesh>
       {/* floor slabs = wooden beam bands */}
       {Array.from({ length: floors + 1 }, (_, f) => (
         <mesh key={f} position={[x, PLINTH + f * FLOOR_H + SLAB / 2, 0]} castShadow receiveShadow>
-          <boxGeometry args={[TOWER_W + 0.5, SLAB, TOWER_W + 0.5]} />
+          <boxGeometry args={[w + 0.5, SLAB, d + 0.5]} />
           <meshStandardMaterial color={f === 0 ? c.wall : c.woodLight} roughness={0.7} />
         </mesh>
       ))}
@@ -206,18 +255,50 @@ function TowerShell({ name, floors }) {
       ))}
       {/* eave + hip roof */}
       <mesh position={[x, roofBaseY + 0.06, 0]} castShadow>
-        <boxGeometry args={[TOWER_W + 1.3, 0.12, TOWER_W + 1.3]} />
+        <boxGeometry args={[w + 1.3, 0.12, d + 1.3]} />
         <meshStandardMaterial color={c.wood} roughness={0.6} />
       </mesh>
-      <mesh position={[x, roofBaseY + 0.12 + 0.75, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-        <coneGeometry args={[(TOWER_W + 1.6) / Math.SQRT2, 1.5, 4, 1]} />
-        <meshStandardMaterial color={c.roof} roughness={0.75} flatShading />
-      </mesh>
+      {/* square pyramid, stretched to the footprint (outer group scales after the 45° turn) */}
+      <group position={[x, roofBaseY + 0.12 + 0.75, 0]} scale={[(w + 1.6) / roofSize, 1, (d + 1.6) / roofSize]}>
+        <mesh rotation={[0, Math.PI / 4, 0]} castShadow>
+          <coneGeometry args={[roofSize / Math.SQRT2, 1.5, 4, 1]} />
+          <meshStandardMaterial color={c.roof} roughness={0.75} flatShading />
+        </mesh>
+      </group>
     </group>
   );
 }
 
-export default function Tower3D({ units, selectedId, onSelect, highlightIds = null, builtFloors = null }) {
+// Camera + controls follow the building size, so a 1-floor bungalow and a 20-floor, 4-tower
+// project both fit the view. Runs again whenever the building shape changes.
+function frameBuilding(shape) {
+  const size = Math.max(shape.spanW + 4, shape.height * 1.15, 12);
+  const dist = Math.max(24, size * 1.4);
+  return {
+    target: [0, Math.max(2.5, shape.height * 0.42), 0],
+    position: [dist * 0.56, Math.max(10, shape.height * 0.62 + dist * 0.22), dist * 0.74],
+    maxDistance: Math.max(48, dist * 2),
+    shadow: Math.max(20, size * 0.75),
+  };
+}
+
+function CameraRig({ controls, view, shapeKey }) {
+  const { camera } = useThree();
+  useEffect(() => {
+    camera.position.set(...view.position);
+    camera.updateProjectionMatrix();
+    const ctl = controls.current;
+    if (ctl) {
+      ctl.target.set(...view.target);
+      ctl.update();
+      ctl.saveState(); // "Reset view" returns here
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shapeKey]);
+  return null;
+}
+
+export default function Tower3D({ units, selectedId, onSelect, highlightIds = null, builtFloors = null, project = null }) {
   // TODO (Phase 4): builtFloors – floors above this number are shown ghosted (under construction).
   void builtFloors;
   const controls = useRef();
@@ -226,25 +307,25 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
   const highlightSet = useMemo(() => (highlightIds ? new Set(highlightIds) : null), [highlightIds]);
   const c = sceneColors();
 
-  const towers = useMemo(() => {
-    const map = new Map();
-    for (const u of units) map.set(u.tower, Math.max(map.get(u.tower) ?? 0, u.floor + 1));
-    return [...map.entries()];
-  }, [units]);
-  const maxFloors = Math.max(1, ...towers.map(([, f]) => f));
-  const centreY = PLINTH + (maxFloors * FLOOR_H) / 2;
+  // Shape comes from the project (towers, floors, flats per floor); units only fill it.
+  const shapeKey = project
+    ? `${project.towers.join(',')}|${project.floors_per_tower}|${project.units_per_floor}`
+    : `${units.length}|${units[0]?.id ?? 0}`;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const shape = useMemo(() => buildingShape(project, units), [shapeKey]);
+  const view = useMemo(() => frameBuilding(shape), [shape]);
 
   // Overlay labels: "Tower A/B" above each roof + the hovered / selected flat.
   const labels = useMemo(() => {
-    const list = towers.map(([name, floors]) => ({
+    const list = shape.towers.map((name) => ({
       id: `tower-${name}`,
-      position: [TOWER_X[name] ?? 0, PLINTH + floors * FLOOR_H + SLAB + 2.4, 0],
+      position: [shape.towerX[name] ?? 0, shape.height + 2.4, 0],
       content: <div className="tower-label">Tower {name}</div>,
     }));
     for (const id of new Set([hoverId, selectedId])) {
       const u = id != null && units.find((x) => x.id === id);
       if (!u) continue;
-      const p = flatLayout(u).position;
+      const p = flatLayout(shape, u).position;
       list.push({
         id: `flat-${u.id}`,
         position: [p[0], p[1] + FLAT.h / 2 + 0.5 + (u.id === selectedId ? 0.16 : 0), p[2]],
@@ -257,41 +338,41 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
       });
     }
     return list;
-  }, [towers, hoverId, selectedId, units]);
+  }, [shape, hoverId, selectedId, units]);
 
   return (
     <div className="tower3d">
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [14, 10, 18], fov: 45, near: 0.1, far: 300 }}
+        camera={{ position: view.position, fov: 45, near: 0.1, far: 400 }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
       >
         <Suspense fallback={null}>
-          <fog attach="fog" args={[c.soft, 45, 110]} />
+          <fog attach="fog" args={[c.soft, view.maxDistance * 0.95, view.maxDistance * 2.3]} />
           <Sky distance={450} sunPosition={[60, 14, 40]} turbidity={7} rayleigh={1.6} mieCoefficient={0.006} mieDirectionalG={0.86} />
           <hemisphereLight args={[c.glow, c.grass, 0.55]} />
           <ambientLight intensity={0.35} color={c.white} />
           <directionalLight
-            position={[16, 22, 12]}
+            position={[view.shadow * 0.8, view.shadow * 1.1, view.shadow * 0.6]}
             intensity={2.1}
             color={c.glow}
             castShadow
             shadow-mapSize={[2048, 2048]}
-            shadow-camera-left={-20}
-            shadow-camera-right={20}
-            shadow-camera-top={20}
-            shadow-camera-bottom={-20}
-            shadow-camera-far={70}
+            shadow-camera-left={-view.shadow}
+            shadow-camera-right={view.shadow}
+            shadow-camera-top={view.shadow}
+            shadow-camera-bottom={-view.shadow}
+            shadow-camera-far={view.shadow * 3.5}
             shadow-bias={-0.0004}
           />
 
-          <Ground />
-          {towers.map(([name, floors]) => (
-            <TowerShell key={name} name={name} floors={floors} />
+          <Ground shape={shape} />
+          {shape.towers.map((name) => (
+            <TowerShell key={name} shape={shape} name={name} />
           ))}
           {units.map((u) => {
-            const l = flatLayout(u);
+            const l = flatLayout(shape, u);
             return (
               <FlatBox
                 key={u.id}
@@ -312,14 +393,15 @@ export default function Tower3D({ units, selectedId, onSelect, highlightIds = nu
           <OrbitControls
             ref={controls}
             makeDefault
-            target={[0, centreY, 0]}
+            target={view.target}
             enableDamping
             dampingFactor={0.08}
             minDistance={8}
-            maxDistance={48}
+            maxDistance={view.maxDistance}
             maxPolarAngle={Math.PI / 2.12}
             autoRotate={false}
           />
+          <CameraRig controls={controls} view={view} shapeKey={shape.key} />
           <LabelProjector items={labels} refs={labelRefs} />
         </Suspense>
       </Canvas>

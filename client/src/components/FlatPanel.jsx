@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
-import { X, ArrowUpDown, Accessibility, HeartHandshake, ArrowUpRight, Box, Compass } from 'lucide-react';
+import { X, ArrowUpDown, Accessibility, HeartHandshake, ArrowUpRight, Box, Compass, LogIn } from 'lucide-react';
 import { getUnit } from '../api/api.js';
 import { capitalize, floorLabel, STATUS_LABEL } from '../utils/format.js';
 import PriceBreakdown from './PriceBreakdown.jsx';
 import FloorPlan2D from './flat/FloorPlan2D.jsx';
 import FlatInterior3D from './flat/FlatInterior3D.jsx';
+import ReadAloudButton from './ReadAloudButton.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useSeniorMode } from '../context/SeniorModeContext.jsx';
 
 // The Honest Flat Card. Fetches GET /api/units/{id} whenever the selected flat
 // (or its live status from polling) changes.
 export default function FlatPanel({ unitId, liveStatus, onClose }) {
   const navigate = useNavigate();
+  const { role } = useAuth();
+  const { senior } = useSeniorMode();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -73,6 +78,9 @@ export default function FlatPanel({ unitId, liveStatus, onClose }) {
             </span>
           </header>
 
+          {/* Senior Mode: read-aloud first, big */}
+          {senior && <ReadAloudButton unit={unit} total={breakdown.total_price} big />}
+
           {(unit.near_lift || unit.has_ramp || unit.senior_friendly) && (
             <div className="badge-row">
               {unit.near_lift && <span className="badge"><ArrowUpDown size={14} /> Near lift</span>}
@@ -117,17 +125,32 @@ export default function FlatPanel({ unitId, liveStatus, onClose }) {
             <PriceBreakdown breakdown={breakdown} />
           </section>
 
-          {/* Phase 2: Read aloud button */}
-          <div className="panel-extra" />
+          {!senior && (
+            <section className="panel-section panel-extra">
+              <h3 className="section-title-sm">Hear it <em>aloud</em></h3>
+              <ReadAloudButton unit={unit} total={breakdown.total_price} />
+            </section>
+          )}
 
           <div className="flat-panel-cta">
-            {unit.status === 'available' ? (
+            {unit.status !== 'available' && (
+              <button type="button" className="btn btn-block" disabled>
+                Not available
+              </button>
+            )}
+            {unit.status === 'available' && role === 'guest' && (
+              <button type="button" className="btn btn-primary btn-block" onClick={() => navigate(`/login/buyer?next=${encodeURIComponent(`/book/${unit.id}`)}`)}>
+                <LogIn size={17} /> Login as buyer to book <ArrowUpRight size={18} />
+              </button>
+            )}
+            {unit.status === 'available' && role === 'buyer' && (
               <button type="button" className="btn btn-primary btn-block" onClick={() => navigate(`/book/${unit.id}`)}>
                 Book this flat <ArrowUpRight size={18} />
               </button>
-            ) : (
+            )}
+            {unit.status === 'available' && (role === 'site_engineer' || role === 'admin') && (
               <button type="button" className="btn btn-block" disabled>
-                Not available
+                Only buyers can book
               </button>
             )}
           </div>

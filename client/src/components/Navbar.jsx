@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { Home, ArrowUpRight } from 'lucide-react';
-
-const LINKS = [
-  { to: '/', label: 'Explore', end: true },
-  { to: '/my-payments', label: 'My Payments' },
-  { to: '/engineer', label: 'Engineer' },
-  { to: '/admin', label: 'Admin' },
-];
+import { Home, ArrowUpRight, LogOut, LogIn } from 'lucide-react';
+import { useAuth } from '../context/AuthContext.jsx';
+import { NAV_LINKS, ROLE_LABEL } from '../utils/roles.js';
+import SeniorModeToggle from './SeniorModeToggle.jsx';
 
 // overHero: on the home page the navbar floats over the photo (white text) until you scroll past it.
+// Links come ONLY from the logged-in role (CONTRACT 8.1) – other roles' pages never appear.
 export default function Navbar({ overHero = false }) {
+  const { user, role, loading, logout } = useAuth();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -21,6 +19,7 @@ export default function Navbar({ overHero = false }) {
   }, []);
 
   const onDark = overHero && !scrolled;
+  const links = NAV_LINKS[role] || NAV_LINKS.guest;
 
   return (
     <header className={`navbar ${onDark ? 'navbar--dark' : 'navbar--light'}`}>
@@ -33,19 +32,34 @@ export default function Navbar({ overHero = false }) {
       </Link>
 
       <nav className="nav-links glass-pill" aria-label="Main">
-        {LINKS.map((l) => (
-          <NavLink key={l.to} to={l.to} end={l.end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+        {links.map((l) => (
+          <NavLink key={l.to} to={l.to} end className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
             {l.label}
           </NavLink>
         ))}
       </nav>
 
       <div className="nav-actions">
+        <SeniorModeToggle />
         <Link to="/#explore" className="btn btn-primary btn-sm nav-cta">
           Find a flat <ArrowUpRight size={16} />
         </Link>
-        {/* Phase 2: login + Senior Mode toggle go here */}
-        <div id="nav-right" />
+        {!loading && !user && (
+          <Link to="/login" className="btn btn-sm nav-login glass-pill">
+            <LogIn size={15} /> Login
+          </Link>
+        )}
+        {!loading && user && (
+          <>
+            <span className="nav-user glass-pill" title={`${user.name} · ${ROLE_LABEL[user.role]}`}>
+              <span className="nav-user-name">{user.name}</span>
+              <span className="chip chip--soft nav-role">{ROLE_LABEL[user.role] || user.role}</span>
+            </span>
+            <button type="button" className="btn btn-sm nav-logout glass-pill" onClick={logout}>
+              <LogOut size={15} /> <span>Logout</span>
+            </button>
+          </>
+        )}
       </div>
     </header>
   );
