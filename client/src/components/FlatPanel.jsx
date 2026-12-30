@@ -10,12 +10,13 @@ import FlatInterior3D from './flat/FlatInterior3D.jsx';
 import ReadAloudButton from './ReadAloudButton.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSeniorMode } from '../context/SeniorModeContext.jsx';
+import { isMyHold } from '../utils/myHolds.js';
 
 // The Honest Flat Card. Fetches GET /api/units/{id} whenever the selected flat
 // (or its live status from polling) changes.
 export default function FlatPanel({ unitId, liveStatus, onClose }) {
   const navigate = useNavigate();
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const { senior } = useSeniorMode();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -133,9 +134,19 @@ export default function FlatPanel({ unitId, liveStatus, onClose }) {
           )}
 
           <div className="flat-panel-cta">
-            {unit.status !== 'available' && (
+            {unit.status === 'booked' && (
               <button type="button" className="btn btn-block" disabled>
                 Not available
+              </button>
+            )}
+            {unit.status === 'on_hold' && role === 'buyer' && isMyHold(user && user.id, unit.id) && (
+              <button type="button" className="btn btn-primary btn-block" onClick={() => navigate(`/book/${unit.id}`)}>
+                Continue your booking <ArrowUpRight size={18} />
+              </button>
+            )}
+            {unit.status === 'on_hold' && !(role === 'buyer' && isMyHold(user && user.id, unit.id)) && (
+              <button type="button" className="btn btn-block" disabled>
+                On hold by another buyer
               </button>
             )}
             {unit.status === 'available' && role === 'guest' && (

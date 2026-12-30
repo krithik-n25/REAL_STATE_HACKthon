@@ -3,6 +3,9 @@
 // All mutable state lives in module-level variables, so the UI updates during a session.
 
 const HOLD_MINUTES = 15;
+const VISIT_NEEDS = ['wheelchair', 'pickup', 'gujarati_speaker', 'senior_assistance'];
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const RATES = { gst_percent: 5, stamp_duty_percent: 4.9, registration_percent: 1 };
 const PROOF_PHOTO = 'https://images.unsplash.com/photo-1541888946425-d81bb19240f5?w=800';
 
@@ -175,6 +178,15 @@ function requireRole(token, roles) {
 }
 
 // ---------- milestones ----------
+// The 6 standard milestones (seed table). New projects get them too, all pending (CONTRACT 8.7).
+const STANDARD_MILESTONES = [
+  { seq: 1, name: 'Booking & agreement', percent_due: 10 },
+  { seq: 2, name: 'Foundation complete', percent_due: 15 },
+  { seq: 3, name: '5th slab complete', percent_due: 15 },
+  { seq: 4, name: 'Top slab complete', percent_due: 20 },
+  { seq: 5, name: 'Finishing & plaster', percent_due: 25 },
+  { seq: 6, name: 'Possession', percent_due: 15 },
+];
 const milestones = [
   { id: 1, project_id: 1, seq: 1, name: 'Booking & agreement', percent_due: 10, status: 'done', proof_url: PROOF_PHOTO, completed_by: 3, completed_at: '2026-06-15T10:00:00Z' },
   { id: 2, project_id: 1, seq: 2, name: 'Foundation complete', percent_due: 15, status: 'done', proof_url: PROOF_PHOTO, completed_by: 3, completed_at: '2026-10-20T10:00:00Z' },
@@ -183,6 +195,12 @@ const milestones = [
   { id: 5, project_id: 1, seq: 5, name: 'Finishing & plaster', percent_due: 25, status: 'pending', proof_url: null, completed_by: null, completed_at: null },
   { id: 6, project_id: 1, seq: 6, name: 'Possession', percent_due: 15, status: 'pending', proof_url: null, completed_by: null, completed_at: null },
 ];
+function addStandardMilestones(projectId) {
+  let id = Math.max(0, ...milestones.map((m) => m.id)) + 1;
+  for (const t of STANDARD_MILESTONES) {
+    milestones.push({ id: id++, project_id: projectId, ...t, status: 'pending', proof_url: null, completed_by: null, completed_at: null });
+  }
+}
 function milestoneJson(m) {
   return {
     id: m.id,
@@ -246,6 +264,10 @@ function bookingJson(b) {
     status: b.status,
     booked_at: b.booked_at,
   };
+}
+// Admin list item = Booking + project_id (CONTRACT 8.7).
+function adminBookingJson(b) {
+  return { ...bookingJson(b), project_id: findUnit(b.unit_id).project_id };
 }
 function demandStatus(d) {
   if (d.status === 'due' && isPast(d.due_date)) return 'overdue';
@@ -412,6 +434,7 @@ export function createProject(token, data = {}) {
   }));
   projects.push(p);
   const rows = generateUnits(p, unitTypes, Number(d.floor_rise_per_floor) || 0, Number(d.maintenance_deposit) || 0);
+  addStandardMilestones(p.id);
   return { project: clone(p), units_created: rows.length };
 }
 
@@ -452,6 +475,8 @@ export function createBooking(token, data = {}) {
   if (!buyer_name) fail('buyer_name is required');
   if (!/^\d{10}$/.test(phone)) fail('phone must be 10 digits');
   if (!Number.isFinite(token_amount) || token_amount <= 0) fail('token_amount must be more than 0');
+  const needs = data.visit_needs ?? [];
+  if (!Array.isArray(needs) || needs.some((n) => !VISIT_NEEDS.includes(n))) fail('visit_needs has an unknown value');
 
   const u = findUnit(data.unit_id);
   if (!u) fail('Flat not found');
@@ -474,7 +499,7 @@ export function createBooking(token, data = {}) {
     phone,
     co_owner_name: (data.co_owner_name || '').trim() || null,
     token_amount: Math.round(token_amount),
-    visit_needs: Array.isArray(data.visit_needs) ? [...data.visit_needs] : [],
+    visit_needs: [...needs],
     status: 'confirmed',
     booked_at: nowIso(),
   };
@@ -491,7 +516,7 @@ export function getMyBooking(token) {
   if (mine.length === 0) return { booking: null, unit: null, demands: [], summary: null };
   const b = mine.reduce((a, c) => (c.booked_at > a.booked_at || (c.booked_at === a.booked_at && c.id > a.id) ? c : a));
   const u = findUnit(b.unit_id);
-  const ds = demands.filter((d) => d.booking_id === b.id).map(demandJson);
+  const ds = demandsOf(b.id);
   const paidDemands = ds.filter((d) => d.status === 'paid').reduce((s, d) => s + d.amount, 0);
   const pending = ds.filter((d) => d.status === 'due' || d.status === 'overdue').reduce((s, d) => s + d.amount, 0);
   return {
@@ -506,14 +531,39 @@ export function getMyBooking(token) {
   };
 }
 
+function seqOf(milestoneId) {
+  const m = milestones.find((x) => x.id === milestoneId);
+  return m ? m.seq : 0;
+}
+// Demands of one booking, sorted by milestone seq.
+function demandsOf(bookingId) {
+  return demands
+    .filter((d) => d.booking_id === bookingId)
+    .sort((a, b) => seqOf(a.milestone_id) - seqOf(b.milestone_id))
+    .map(demandJson);
+}
+
 export function getAllBookings() {
   return [...bookings]
     .sort((a, b) => (a.booked_at < b.booked_at ? 1 : a.booked_at > b.booked_at ? -1 : b.id - a.id))
-    .map(bookingJson);
+    .map(adminBookingJson);
 }
 
-export function getMilestones() {
-  return [...milestones].sort((a, b) => a.seq - b.seq).map(milestoneJson);
+// GET /api/milestones?project_id= (optional, default 1) – CONTRACT 8.7.
+export function getMilestones(projectId = 1) {
+  return milestones
+    .filter((m) => m.project_id === Number(projectId))
+    .sort((a, b) => a.seq - b.seq)
+    .map(milestoneJson);
+}
+
+// GET /api/payment-demands?booking_id= (admin) – CONTRACT 8.7.
+export function getPaymentDemands(token, bookingId) {
+  requireRole(token, ['admin']);
+  if (bookingId === null || bookingId === undefined || bookingId === '') fail('booking_id is required');
+  const b = bookings.find((x) => x.id === Number(bookingId));
+  if (!b) fail('Booking not found');
+  return demandsOf(b.id);
 }
 
 export function uploadMilestoneProof(milestoneId, file) {
@@ -522,6 +572,7 @@ export function uploadMilestoneProof(milestoneId, file) {
   if (!file) fail('Photo proof is required');
   const okType = ['image/jpeg', 'image/png'].includes(file.type) || /\.(jpe?g|png)$/i.test(file.name || '');
   if (!okType) fail('Only JPG or PNG photos are allowed');
+  if (file.size > MAX_PHOTO_BYTES) fail('Photo must be smaller than 5 MB');
   if (m.status === 'done') fail('This milestone is already done');
   m.status = 'done';
   m.proof_url = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(file) : PROOF_PHOTO;
@@ -532,10 +583,14 @@ export function uploadMilestoneProof(milestoneId, file) {
 
 export function createPaymentDemand(data = {}) {
   if (!data.due_date) fail('due_date is required');
+  if (!DATE_RE.test(String(data.due_date)) || Number.isNaN(new Date(data.due_date).getTime())) {
+    fail('due_date must be a date like 2027-01-20T00:00:00Z');
+  }
   const b = bookings.find((x) => x.id === Number(data.booking_id));
   if (!b) fail('Booking not found');
   const m = milestones.find((x) => x.id === Number(data.milestone_id));
   if (!m) fail('Milestone not found');
+  if (m.project_id !== findUnit(b.unit_id).project_id) fail('This milestone belongs to another project');
   if (m.status !== 'done' || !m.proof_url) fail('Cannot raise a demand: this milestone has no photo proof yet');
   if (demands.some((d) => d.booking_id === b.id && d.milestone_id === m.id)) {
     fail('A demand for this milestone already exists for this booking');
