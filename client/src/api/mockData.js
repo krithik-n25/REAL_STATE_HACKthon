@@ -994,16 +994,20 @@ function aiReply(language, found) {
 }
 
 // POST /api/ai/ask {question, project_id} – keyword parser, same search as the filters.
-export function askAI(question, projectId = 1) {
+export function askAI(question, projectId = 1, spoken = null) {
   const q = (question || '').trim();
   if (!q) fail('question is required');
   if (q.length > 300) fail('question is too long (max 300 characters)');
-  const language = detectLanguage(q);
+  const language = spoken || detectLanguage(q);
   const filters = parseQuestion(q);
   const { unit_ids, count } = runSearch({ ...filters, project_id: Number(projectId) || 1 });
   const found = unit_ids.map((id) => unitJson(findUnit(id)));
   return { question: q, language, filters, unit_ids, count, reply: aiReply(language, found), source: 'fallback' };
 }
+
+// Voice needs the real server: the Sarvam key lives there.
+export function transcribeAudio() { fail('Voice input is not available right now. Please type your question'); }
+export function speakText() { fail('The Aashray voice is not available right now'); }
 
 export function createSiteVisit(token, data = {}) {
   const user = requireRole(token, ['buyer']);

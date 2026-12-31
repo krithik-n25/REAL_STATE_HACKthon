@@ -16,6 +16,8 @@ AI_MODEL = os.getenv("AI_MODEL", "")
 # Used when the first key is refused, for example when its limit is reached
 AI_API_KEY_FALLBACK = os.getenv("AI_API_KEY_FALLBACK", "")
 AI_MODEL_FALLBACK = os.getenv("AI_MODEL_FALLBACK", "")
+# Voice (Sarvam AI). SARAVAM_API_KEY is an earlier spelling that is still in some .env files.
+SARVAM_API_KEY = os.getenv("SARVAM_API_KEY") or os.getenv("SARAVAM_API_KEY", "")
 
 # Demo rates
 GST_PERCENT = 5

@@ -42,6 +42,7 @@ server/.env   (never commit; commit server/.env.example)
   AI_MODEL=<Groq model name, e.g. openai/gpt-oss-120b>
   AI_API_KEY_FALLBACK=      (optional, used when the first key is refused, e.g. limit reached)
   AI_MODEL_FALLBACK=<a different Groq model, e.g. openai/gpt-oss-20b – limits are per model>
+  SARVAM_API_KEY=           (voice in Ask Aashray; without it the mic says it is not available)
 
 ---
 
@@ -972,3 +973,19 @@ Skipping the OTP alone does not open booking.
 
 api.js: skipVisitOtp(visitId) → POST /api/site-visits/{id}/skip-otp, returns SiteVisit.
 next_step for step 3 is now "Share the OTP with our team at your visit, or skip it for now".
+
+### 10.9 Voice in Ask Aashray (Sarvam AI)
+The browser never sees the Sarvam key: it only calls these two routes.
+
+| Method | URL | Role | Body | Success | Errors |
+|---|---|---|---|---|---|
+| POST | /api/ai/transcribe | P | FormData, field "audio" (WebM, OGG or MP4, max 5 MB, max 30 seconds) | 200 {"text": "...", "language": "hi"} | 400 "audio is required" · 400 "Only WebM, OGG or MP4 audio is allowed" · 400 "Audio must be smaller than 5 MB" · 400 "No speech was heard. Please try again" · 503 "Voice input is not available right now. Please type your question" |
+| POST | /api/ai/speak | P | {"text": "...", "language": "hi"} | 200 {"audio": "<base64 MP3>", "mime": "audio/mpeg"} | 400 "text is required" · 400 "text is too long (max 500 characters)" · 503 "The Aashray voice is not available right now" |
+
+"language" is "en", "hi" or "gu". Transcribe returns null when the buyer spoke another language.
+POST /api/ai/ask takes an optional "language": the language the buyer spoke. The reply then uses it.
+Typed questions leave it out and the language is detected, as before.
+The transcript only fills the input; the buyer checks it and presses Send.
+When /speak fails, the reply is read with the device's own voice.
+
+api.js: askAI(question, projectId, language) · transcribeAudio(blob) → {text, language} · speakText(text, language) → {audio, mime}

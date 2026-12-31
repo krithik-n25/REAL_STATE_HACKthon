@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import toast from 'react-hot-toast';
-import { Sparkles, X, Send, Volume2, Square, Eraser } from 'lucide-react';
+import { Sparkles, X, Send, Volume2, Square, Eraser, Mic, Play, Pause } from 'lucide-react';
 import { askAI } from '../api/api.js';
 import { filterWords } from '../utils/filterText.js';
-import { findVoice, loadVoices } from './ReadAloudButton.jsx';
+import { useReplyVoice } from '../utils/useReplyVoice.js';
+import { useVoiceInput } from '../utils/useVoiceInput.js';
 import '../styles/phase4.css';
 
 const MAX = 300;
@@ -14,11 +14,29 @@ const EXAMPLES = [
   '3 BHK under 80 lakh east facing',
   'बुजुर्गों के लिए आसान फ्लैट दिखाओ',
 ];
-const VOICE = { en: 'en-IN', hi: 'hi-IN', gu: 'gu-IN' };
-const VOICE_NAME = { en: 'English', hi: 'Hindi', gu: 'Gujarati' };
-const speechOk = typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+const MIC_LABEL = { idle: 'Speak your question', starting: 'Starting the microphone', recording: 'Stop recording', transcribing: 'Writing down what you said' };
+const MIC_HINT = { starting: 'Allow the microphone…', recording: 'Listening… press again when done', transcribing: 'Writing down what you said…' };
 
 let nextId = 1;
+
+// 🔊 below an answer: play, then pause / play and stop.
+function VoiceControls({ state, onPlay, onPause, onResume, onStop }) {
+  if (!state) {
+    return (
+      <div className="ai-voice">
+        <button type="button" className="ai-speak" onClick={onPlay} aria-label="Read the answer aloud" title="Read aloud"><Volume2 size={14} /></button>
+      </div>
+    );
+  }
+  return (
+    <div className="ai-voice">
+      {state === 'loading' && <span className="ai-speak" role="status" aria-label="Getting the audio"><span className="spinner spinner--sm" /></span>}
+      {state === 'playing' && <button type="button" className="ai-speak" onClick={onPause} aria-label="Pause" title="Pause"><Pause size={14} /></button>}
+      {state === 'paused' && <button type="button" className="ai-speak" onClick={onResume} aria-label="Play" title="Play"><Play size={14} /></button>}
+      <button type="button" className="ai-speak" onClick={onStop} aria-label="Stop reading" title="Stop"><Square size={13} /></button>
+    </div>
+  );
+}
 
 // 🤖 Ask Aashray – floating chat on the live tower. onMatch({ ids, filters }) shows the answer in 3D.
 export default function AIChatBox({ projectId, units, onMatch, onSelectUnit }) {
@@ -26,10 +44,17 @@ export default function AIChatBox({ projectId, units, onMatch, onSelectUnit }) {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [speakingId, setSpeakingId] = useState(null);
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const reqRef = useRef(0);
+  const spokenRef = useRef(null); // the language of the spoken text in the input
+  const voice = useReplyVoice();
+  const mic = useVoiceInput(({ text: heard, language }) => {
+    setText((t) => (t.trim() ? `${t.trim()} ${heard}` : heard));
+    spokenRef.current = language;
+    inputRef.current?.focus();
+  });
+  const micOn = mic.status !== 'idle';
 
   useEffect(() => {
     const el = listRef.current;
@@ -38,20 +63,20 @@ export default function AIChatBox({ projectId, units, onMatch, onSelectUnit }) {
 
   useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
 
-  // Stop speaking when the chat unmounts.
-  useEffect(() => () => { if (speechOk) window.speechSynthesis.cancel(); }, []);
-
   const push = (...m) => setMessages((list) => [...list, ...m].slice(-KEEP));
 
   async function send(raw) {
     const q = String(raw ?? text);
-    if (busy) return;
+    if (busy || micOn) return;
+    const language = raw === undefined ? spokenRef.current : null;
+    spokenRef.current = null;
+    voice.stop();
     setText('');
     if (q.trim()) push({ id: nextId++, from: 'user', text: q.trim() });
     const id = ++reqRef.current;
     setBusy(true);
     try {
-      const res = await askAI(q, projectId);
+      const res = await askAI(q, projectId, language);
       if (id !== reqRef.current) return;
       push({ id: nextId++, from: 'ai', answer: res });
       onMatch({ ids: res.unit_ids, filters: res.filters });
@@ -63,25 +88,21 @@ export default function AIChatBox({ projectId, units, onMatch, onSelectUnit }) {
     }
   }
 
-  async function speak(m) {
-    if (!speechOk) return;
-    const synth = window.speechSynthesis;
-    if (speakingId === m.id) { synth.cancel(); setSpeakingId(null); return; }
-    synth.cancel();
-    const lang = m.answer.language || 'en';
-    const voices = await loadVoices();
-    const voice = findVoice(voices, VOICE[lang] || 'en-IN');
-    if (!voice && lang !== 'en') {
-      toast(`${VOICE_NAME[lang]} voice not installed on this device`, { id: 'voice-fallback' });
-    }
-    const u = new SpeechSynthesisUtterance(m.answer.reply);
-    u.lang = voice ? voice.lang : (VOICE[lang] || 'en-IN');
-    if (voice) u.voice = voice;
-    u.rate = 0.95;
-    u.onend = () => setSpeakingId((cur) => (cur === m.id ? null : cur));
-    u.onerror = u.onend;
-    setSpeakingId(m.id);
-    synth.speak(u);
+  function close() {
+    voice.stop();
+    mic.cancel();
+    setOpen(false);
+  }
+
+  function type(value) {
+    if (value.length <= 1) spokenRef.current = null; // cleared or typed over: no longer the spoken text
+    setText(value);
+  }
+
+  function toggleMic() {
+    if (mic.status === 'recording') { mic.finish(); return; }
+    voice.stop(); // or the microphone would hear the answer
+    mic.start();
   }
 
   const unitNo = (id) => units.find((u) => u.id === id)?.unit_no || `#${id}`;
@@ -124,7 +145,7 @@ export default function AIChatBox({ projectId, units, onMatch, onSelectUnit }) {
                 <strong>Ask <em>Aashray</em></strong>
                 <span>Ask in Gujarati, Hindi or English</span>
               </div>
-              <button type="button" className="icon-btn glass-circle" onClick={() => setOpen(false)} aria-label="Close Ask Aashray">
+              <button type="button" className="icon-btn glass-circle" onClick={close} aria-label="Close Ask Aashray">
                 <X size={17} />
               </button>
             </header>
@@ -135,7 +156,7 @@ export default function AIChatBox({ projectId, units, onMatch, onSelectUnit }) {
                   <p>Tell me what home you need – budget, BHK, floor, facing. The tower shows only the matching flats.</p>
                   <div className="ai-examples">
                     {EXAMPLES.map((q) => (
-                      <button key={q} type="button" className="ai-example" onClick={() => send(q)} disabled={busy}>{q}</button>
+                      <button key={q} type="button" className="ai-example" onClick={() => send(q)} disabled={busy || micOn}>{q}</button>
                     ))}
                   </div>
                 </div>
@@ -152,13 +173,15 @@ export default function AIChatBox({ projectId, units, onMatch, onSelectUnit }) {
                       <span className={`ai-source ${a.source === 'ai' ? 'is-ai' : ''}`}>
                         <Sparkles size={11} /> {a.source === 'ai' ? 'AI' : 'Smart search'}
                       </span>
-                      {speechOk && (
-                        <button type="button" className="ai-speak" onClick={() => speak(m)} aria-label={speakingId === m.id ? 'Stop reading' : 'Read the answer aloud'}>
-                          {speakingId === m.id ? <Square size={13} /> : <Volume2 size={14} />}
-                        </button>
-                      )}
                     </div>
                     <p className="ai-reply" lang={a.language}>{a.reply}</p>
+                    <VoiceControls
+                      state={voice.playing?.id === m.id ? voice.playing.state : null}
+                      onPlay={() => voice.play(m.id, a.reply, a.language)}
+                      onPause={voice.pause}
+                      onResume={voice.resume}
+                      onStop={voice.stop}
+                    />
                     {chips.length > 0 && (
                       <div className="ai-filters">
                         <span className="ai-filters-label">Filters understood</span>
@@ -193,11 +216,23 @@ export default function AIChatBox({ projectId, units, onMatch, onSelectUnit }) {
                   ref={inputRef}
                   className="ai-input"
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder="e.g. 2BHK near lift under 60 lakh"
+                  onChange={(e) => type(e.target.value)}
+                  placeholder={MIC_HINT[mic.status] || 'e.g. 2BHK near lift under 60 lakh'}
                   aria-label="Your question"
                 />
-                <button type="submit" className="ai-send" disabled={busy} aria-label="Send">
+                <button
+                  type="button"
+                  className={`ai-mic ${mic.status === 'recording' ? 'is-recording' : ''}`}
+                  onClick={toggleMic}
+                  disabled={mic.status === 'starting' || mic.status === 'transcribing'}
+                  aria-label={MIC_LABEL[mic.status]}
+                  title={MIC_LABEL[mic.status]}
+                >
+                  {mic.status === 'recording' && <Square size={14} />}
+                  {mic.status === 'idle' && <Mic size={17} />}
+                  {(mic.status === 'starting' || mic.status === 'transcribing') && <span className="spinner spinner--sm" />}
+                </button>
+                <button type="submit" className="ai-send" disabled={busy || micOn} aria-label="Send">
                   {busy ? <span className="spinner spinner--sm" /> : <Send size={16} />}
                 </button>
               </div>

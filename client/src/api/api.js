@@ -82,7 +82,9 @@ export const payMyShare = (demandId, reference_no) => USE_MOCK ? mockCall(() => 
 export const recordBankDisbursement = (demandId, reference_no) => USE_MOCK ? mockCall(() => mock.recordBankDisbursement(getToken(), demandId, reference_no)) : request('POST', `/api/payment-demands/${demandId}/bank-disbursement`, { reference_no });
 
 // ---------- Phase 4 ----------
-export const askAI = (question, projectId = 1) => USE_MOCK ? mockCall(() => mock.askAI(question, projectId)) : request('POST', '/api/ai/ask', { question, project_id: projectId });
+export const askAI = (question, projectId = 1, language = null) => USE_MOCK ? mockCall(() => mock.askAI(question, projectId, language)) : request('POST', '/api/ai/ask', { question, project_id: projectId, language });
+export const transcribeAudio = (blob) => USE_MOCK ? mockCall(() => mock.transcribeAudio()) : request('POST', '/api/ai/transcribe', photoForm(blob, 'audio'), true);
+export const speakText = (text, language) => USE_MOCK ? mockCall(() => mock.speakText()) : request('POST', '/api/ai/speak', { text, language });
 export const createSiteVisit = (data) => USE_MOCK ? mockCall(() => mock.createSiteVisit(getToken(), data)) : request('POST', '/api/site-visits', data);
 export const getSiteVisits = async () => USE_MOCK ? mockCall(() => mock.getSiteVisits(getToken())) : (await request('GET', '/api/site-visits')).site_visits;
 export const checkInVisit = (visitId, otp) => USE_MOCK ? mockCall(() => mock.checkInVisit(visitId, otp)) : request('POST', `/api/site-visits/${visitId}/check-in`, { otp });
