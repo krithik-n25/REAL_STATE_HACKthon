@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="150" viewBox="0 0 1200 150" role="img" aria-label="Aashray colour palette"><defs><clipPath id="r"><rect width="1200" height="150" rx="22"/></clipPath></defs><g clip-path="url(#r)" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif">
+<rect x="0" width="201" height="150" fill="#F4EBDD"/><text x="22" y="104" font-size="18" font-weight="600" fill="#141414">Lime plaster</text><text x="22" y="127" font-size="14" fill="#141414">#F4EBDD</text>
+<rect x="200" width="201" height="150" fill="#FFD9A8"/><text x="222" y="104" font-size="18" font-weight="600" fill="#141414">Lamp glow</text><text x="222" y="127" font-size="14" fill="#141414">#FFD9A8</text>
+<rect x="400" width="201" height="150" fill="#F6C28B"/><text x="422" y="104" font-size="18" font-weight="600" fill="#141414">Peach</text><text x="422" y="127" font-size="14" fill="#141414">#F6C28B</text>
+<rect x="600" width="201" height="150" fill="#E9A25F"/><text x="622" y="104" font-size="18" font-weight="600" fill="#141414">Amber</text><text x="622" y="127" font-size="14" fill="#141414">#E9A25F</text>
+<rect x="800" width="201" height="150" fill="#A9533A"/><text x="822" y="104" font-size="18" font-weight="600" fill="#FFFFFF">Terracotta</text><text x="822" y="127" font-size="14" fill="#FFFFFF">#A9533A</text>
+<rect x="1000" width="201" height="150" fill="#6B3A26"/><text x="1022" y="104" font-size="18" font-weight="600" fill="#FFFFFF">Carved teak</text><text x="1022" y="127" font-size="14" fill="#FFFFFF">#6B3A26</text>
+</g></svg>
